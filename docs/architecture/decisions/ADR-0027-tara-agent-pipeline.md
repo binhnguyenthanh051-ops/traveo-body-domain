@@ -159,7 +159,7 @@ the owner did not write, and someone else holding the owner's own rights.
 | DS-08 | Someone else acts as the Builder or Reviewer app | AS-07 | neg | mod | maj | neg | **maj** | fake PRs, comments and labels until the key is rotated |
 | DS-09 | A cloner's machine or board is harmed | AS-12 | neg | mod | mod | maj | **maj** | a bricked kit; data on their machine |
 | DS-10 | The Claude subscription is misused or used up | AS-06 | neg | mod | mod | neg | **mod** | cost, and the agents stop |
-| DS-11 | The pipeline stops | AS-13 | neg | neg | mod | neg | **mod** | CRs wait; the owner can still work by hand |
+| DS-11 | The pipeline stops | AS-13 | neg | neg | neg | neg | **neg** | the owner can work by hand; a stop is acceptable (owner, 2026-11-24) |
 
 Not listed: SecOC key disclosure. The keys are development keys in a public repo (A-4).
 
