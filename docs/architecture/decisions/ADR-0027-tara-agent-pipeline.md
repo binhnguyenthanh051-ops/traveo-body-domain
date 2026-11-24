@@ -148,7 +148,7 @@ the owner did not write, and someone else holding the owner's own rights.
 
 | ID | Damage | Asset | S | F | O | P | Max | Why |
 |---|---|---|---|---|---|---|---|---|
-| DS-01 | Agents do work the owner never asked for | AS-03 | neg | mod | maj | neg | **maj** | review time and quota wasted; the owner can no longer trust what the agents bring. Harm to the vehicle only if merged: DS-03 |
+| DS-01 | Agents do work the owner never asked for | AS-03 | neg | mod | maj | neg | **maj** | inside the sandbox: review time and quota wasted, trust in the agents lost. If the work runs on the owner's PC: DS-02 (TS-01). If merged into firmware: DS-03 |
 | DS-02 | The owner's PC or accounts are taken over | AS-11 | neg | maj | sev | maj | **sev** | the owner loses control of the whole project; personal data exposed. Signing from the PC: DS-04 |
 | DS-03 | Bad firmware reaches the vehicle: body functions act on their own, fail when needed, or an ECU is bricked | AS-01, 02 | sev | sev | sev | neg | **sev** | doors locked after a crash, lights off at night (S3); a fleet recall |
 | DS-04 | The ECUs trust a key that isn't ours: an attacker's key in the source, or our signing key leaked | AS-02, 10 | sev | sev | maj | neg | **sev** | the attacker can boot images or forge commands on every ECU; key rotation means a recall |
@@ -166,7 +166,8 @@ Not listed: SecOC key disclosure. The keys are development keys in a public repo
 
 | ID | STRIDE | Threat scenario | Asset | Leads to |
 |---|---|---|---|---|
-| TS-01 | *(to fill)* | | | DS-__ |
+| TS-01 | E (elevation) | Agent-written code leaves the cloud sandbox **through the owner**: the owner pulls a branch and runs it on the PC (`make test`, the Stop hook's automatic `make test`, `host_tools/` scripts, the MTB build, `bench_run.py`). Native Windows gives it no sandbox (design note §13), so it runs with the owner's rights: `gh` login, SSH key, signing key, the board | AS-03 → AS-11 | DS-02, DS-04 |
+| TS-02 | *(to fill)* | | | DS-__ |
 
 ## 6. Attack paths, feasibility and risk
 
