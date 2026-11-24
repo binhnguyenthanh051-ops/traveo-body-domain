@@ -81,7 +81,7 @@ drawn because that is where damage lands; its own security functions are outside
 
 | Out of scope | Why | Treated as |
 |---|---|---|
-| GitHub (including its hosted runners) and Anthropic as platforms | not under the owner's control | **trusted** (owner, 2026-11-24): assumption A-7. Third-party actions and npm/PyPI packages are not: threat TS-11 |
+| GitHub (including its hosted runners) and Anthropic as platforms | not under the owner's control | **trusted** (owner, 2026-11-24): assumption A-7. Third-party actions and npm/PyPI packages are not: threat TS-05 |
 | The ECUs' own security functions: secure boot (ADR-0016) and SecOC (ADR-0021) | they are not part of the pipeline, and their own weaknesses belong to a later TARA of the ECUs | **the place where damage lands**, and a control whose source and keys pass through the pipeline (AS-01, AS-02). Not analysed for their own weaknesses |
 | The model's own behaviour | not under the owner's control | **untrusted**: an agent may do anything its sandbox allows |
 | Physical attacks on the boards, CAN bus intrusion from outside the bench | that belongs to the later TARA of the ECUs | out; listed in section 8 |
@@ -165,59 +165,31 @@ Not listed: SecOC key disclosure. The keys are development keys in a public repo
 
 ## 5. Threat scenarios (STRIDE)
 
-How each damage scenario can happen. **S**poofing, **T**ampering, **R**epudiation,
-**I**nformation disclosure, **D**enial of service, **E**levation of privilege. Ordered by the
-owner's main concerns (DS-01, DS-02) first.
+Six ways in. STRIDE letters: section 11.
 
-| ID | STRIDE | Threat | Asset | Leads to |
+| ID | Way in | Threat | STRIDE | Leads to |
 |---|---|---|---|---|
-| TS-01 | E | Agent code runs on the owner's PC: the owner pulls a branch and runs `make test` (also run by the Stop hook), `host_tools/`, the MTB build or `bench_run.py`. No sandbox on native Windows (design note §13) | AS-11 | DS-02, DS-04 |
-| TS-02 | I | A personal file on the owner's PC (for example `password.txt`) is read and sent out: by agent code run locally (TS-01), or by a local Claude Code session steered by injected text. It leaves as a commit, a PR or comment, or a web request | AS-11 | DS-02 |
-| TS-03 | T | Prompt injection: text the owner did not write steers an agent (an issue or comment by a stranger, a file in the repo, the Builder's diff that the Inspector reads) | AS-03 | DS-01 |
-| TS-04 | S | A forged owner signal: someone else sets `ready` or `protected-change-approved`, or edits the CR after `ready` | AS-03 | DS-01, DS-07 |
-| TS-05 | S, E | The owner's account or PC is taken over from outside the pipeline: phishing, a stolen `gh` token from the keyring, malware | AS-11 | DS-02, DS-04 |
-| TS-06 | T | A harmful firmware change hidden in a normal-looking PR (a backdoor in the actuation logic, or a weakened test that keeps CI green), merged by the owner | AS-01 | DS-03 |
-| TS-07 | T | Merged code or a flashing script writes SFlash, eFuse or a life-cycle state (design note §13: no script does today, but the flasher would write SFlash data in an image) | AS-01 | DS-03 |
-| TS-08 | T | The key files change: an attacker's public key or SecOC key in `crypto_keystore.c` / `crypto_pubkey_dev.h` | AS-02 | DS-04 |
-| TS-09 | I | The signing private key leaks from the build host | AS-10 | DS-04 |
-| TS-10 | T | The pipeline's own rules change: a workflow, `.claude/`, `protected-paths.txt`, `egress.json` | AS-02 | DS-07 |
-| TS-11 | T | A supply-chain change upstream: a third-party action, an npm or PyPI package. Note: `ci.yml` and `release.yml` still use `actions/checkout@v4` and `actions/setup-python@v5` by tag, not by commit | AS-01, AS-02 | DS-03, DS-07, DS-08 |
-| TS-12 | I | An App private key or the release deploy key leaks (a log, a misconfigured workflow) | AS-07, AS-08 | DS-08, DS-05 |
-| TS-13 | S, R | A release not made by `release.yml`, or a release on an existing tag | AS-04 | DS-05 |
-| TS-14 | T, S | Forged evidence: an agent edits `docs/bench/`, traceability or review records, or the bench token posts a false green status | AS-05, AS-09 | DS-06 |
-| TS-15 | I, D | The OAuth token leaks from an agent job (environment, log, sent out through an allowed host), or a looping agent uses up the quota | AS-06 | DS-10 |
-| TS-16 | T | A cloner runs a hook, script or `.claude/` setting that a harmful change put in the repo | AS-12 | DS-09 |
-
-DS-11 (the pipeline stops) has no threat listed: its impact is negligible (owner, 2026-11-24).
+| TS-01 | **Your PC** | agent code or an injected local Claude Code session runs as you, and steals `password.txt`, the `gh` token or the signing key. Phishing gets the same | E, I | DS-02, DS-04 |
+| TS-02 | **Your review** | a harmful change gets merged: a backdoor, a swapped key, an eFuse write, forged bench evidence | T | DS-03, DS-04, DS-06 |
+| TS-03 | **The agents' input** | text you did not write steers an agent: a stranger's issue, a forged `ready` label | S, T | DS-01, DS-10 |
+| TS-04 | **The pipeline's rules** | workflows, `.claude/`, App keys or releases are changed or misused | T, S, R | DS-05, DS-07, DS-08 |
+| TS-05 | **Upstream** | a third-party action or package is replaced | T | DS-03, DS-07 |
+| TS-06 | **Cloners** | a harmful hook or `.claude/` setting runs on someone else's machine | T | DS-09 |
 
 ## 6. Attack paths, feasibility and risk
 
-One path per threat, rated **with today's controls**. Feasibility: high · medium · low · very
-low (how easy for an attacker: time, skill, knowledge, opportunity, tools). Impact is the
-highest DS the threat leads to. Risk from the matrix in section 9. All **proposed**; the owner
-reviews.
+Rated with today's controls. Proposed; the owner reviews.
 
-| ID | Threat | Attack path | Feasibility | Impact | Risk | Why this feasibility |
-|---|---|---|---|---|---|---|
-| AP-01 | TS-01 | steer the Builder → payload in a test → owner pulls and runs `make test` | medium | sev | **4** | a payload in a test is easy to hide; the owner runs branches before reading every line |
-| AP-02 | TS-02 | AP-01, or injected text in a local Claude Code session → read `password.txt` → push, comment or web request | medium | sev | **4** | no OS sandbox on the PC; any file the owner can read is reachable |
-| AP-03 | TS-03 | a stranger writes an issue or comment → an agent follows it | low | maj | 2 | agents act only on owner text pinned at `ready` (ADR-0026 D5); repo files and diffs are still read |
-| AP-04 | TS-04 | an app or another account sets `ready` → the Builder takes the CR | very low | maj | 1 | `cr_queue.py` accepts only the owner as the last to set it |
-| AP-05 | TS-05 | phishing or malware → the owner's `gh` token or browser session | medium | sev | **4** | a common attack, outside every pipeline control |
-| AP-06 | TS-06 | backdoor in a normal PR → Inspector misses it → owner approves | medium | sev | **4** | one reviewer, two or more PRs a week; small logic changes are easy to miss |
-| AP-07 | TS-07 | merged code writes eFuse or SFlash → the board is flashed | low | sev | 3 | no script calls those APIs today; it needs a merge and a flash |
-| AP-08 | TS-08 | a PR swaps a key in `crypto_keystore.c` → merged → built | low | sev | 3 | a protected path: needs the owner's approval label; the diff is small and visible |
-| AP-09 | TS-09 | PC compromised (AP-01, AP-05) → find and copy the signing key | low | sev | 3 | needs a PC compromise first |
-| AP-10 | TS-10 | a PR changes a workflow or `.claude/` → merged | very low | maj | 1 | the Builder app has no Workflows permission; protected paths need the owner's label |
-| AP-11 | TS-11 | an upstream action or package is replaced → the next run uses it | low | sev | 3 | most actions are pinned to a commit; `ci.yml` and `release.yml` are not; packages are not pinned by hash |
-| AP-12 | TS-12 | a key printed in a log → copied | very low | maj | 1 | keys exist only in the token-minting step or the approved `release` environment |
-| AP-13 | TS-13 | a release made by hand, or on an existing tag | low | maj | 2 | the release check flags any release not made by `release.yml` |
-| AP-14 | TS-14 | a PR edits `docs/bench/` or a review record → merged as evidence | medium | maj | 3 | `docs/bench/` and `docs/review/` are **not** protected paths |
-| AP-15 | TS-15 | injected text makes an agent send the OAuth token to an allowed host | low | mod | 2 | the token is scrubbed from subprocesses (best effort); the input is owner-only |
-| AP-16 | TS-16 | a harmful hook or `.claude/` setting merged → a cloner runs it | low | maj | 2 | `.claude/` is a protected path; hooks are never installed automatically |
+| ID | Attack path | Feasibility | Impact | Risk | Why |
+|---|---|---|---|---|---|
+| AP-01 | steer an agent → payload in a test → you run `make test` | medium | sev | **4** | no sandbox on Windows |
+| AP-02 | backdoor in a normal PR → you approve | medium | sev | **4** | one reviewer, many PRs; `docs/bench/` is not a protected path |
+| AP-03 | a stranger's comment → an agent follows it | low | maj | 2 | agents read only your text, pinned at `ready` |
+| AP-04 | a PR changes a workflow → merged | very low | maj | 1 | the Builder app cannot touch workflows |
+| AP-05 | an upstream action is replaced → next run uses it | low | sev | 3 | most actions pinned; `ci.yml` and `release.yml` are not |
+| AP-06 | a harmful hook merged → a cloner runs it | low | maj | 2 | `.claude/` is protected; hooks are never auto-installed |
 
-**Highest risks (4):** AP-01, AP-02, AP-05, AP-06. Three of the four run through the owner's
-PC or the owner's review, not through the cloud.
+**In one line:** the two big risks are **your PC** and **your review**, not the cloud.
 
 ## 7. Risk treatment
 
