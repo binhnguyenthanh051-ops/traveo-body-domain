@@ -7,7 +7,7 @@
 clause 15, with STRIDE as the threat-identification step. The item is the **agent pipeline**:
 the repository, its workflows and agents, and the release. Both nodes, CAN and the boot chain
 are in scope only as **where a compromised build does its damage**. The headline question:
-*can text or code that the owner did not write reach a running ECU?*
+*can text or code that the owner did not write reach a running ECU?* Abbreviations: section 11.
 
 **How this draft is split (owner, revised 2026-11-24).** Claude Code fills in everything,
 ratings included, and the **owner reviews and changes** any rating. A rating the owner has not
@@ -259,3 +259,63 @@ why.*
 - **The owner rates every cell from scratch.** Chosen first, then changed on 2026-11-24: too
   many cells for one week. Now Claude Code proposes and the owner reviews, so the judgement
   that stands is still the owner's.
+
+## 11. Abbreviations
+
+**Standards and methods**
+
+| Term | Meaning |
+|---|---|
+| TARA | Threat Analysis and Risk Assessment: the method in ISO/SAE 21434 clause 15 |
+| ISO/SAE 21434 | The automotive cybersecurity engineering standard |
+| ISO 26262 | The automotive functional safety standard; its S0–S3 classes rate injury |
+| STRIDE | Six kinds of threat (Microsoft): **S**poofing (pretending to be someone), **T**ampering (changing data or code), **R**epudiation (denying an action, no trace), **I**nformation disclosure (a leak), **D**enial of service (stopping it working), **E**levation of privilege (gaining rights you should not have) |
+| S, F, O, P | The four impact categories: Safety, Financial, Operational, Privacy |
+| sev, maj, mod, neg | Impact ratings: severe, major, moderate, negligible |
+| C, I, A, Au | Security properties: Confidentiality, Integrity, Availability, Authenticity |
+| DoD | Definition of Done: the release checks in `docs/project/plan.md` rule 11 |
+
+**IDs in this ADR**
+
+| Prefix | Meaning | Section |
+|---|---|---|
+| F | Function of the item | 1 |
+| A | Assumption | 2 |
+| AS | Asset | 3 |
+| DS | Damage scenario | 4 |
+| TS | Threat scenario | 5 |
+| AP | Attack path | 6 |
+| CG | Cybersecurity goal | 8 |
+| REQ-SEC | Security requirement | 8 |
+| D1, D2, … | A decision inside another ADR (e.g. ADR-0026 D5) | — |
+
+**Project and tools**
+
+| Term | Meaning |
+|---|---|
+| ADR | Architecture Decision Record (`docs/architecture/decisions/`) |
+| CR | Change Request: one unit of work for the agent pipeline |
+| PR | Pull Request on GitHub |
+| CI | Continuous Integration: the checks GitHub runs on every PR |
+| App | A GitHub App: its own identity with its own permissions (Builder, Reviewer) |
+| OAuth token | `CLAUDE_CODE_OAUTH_TOKEN`: lets the agent jobs use the owner's Claude subscription |
+| VM | Virtual machine: a GitHub runner is one, created per job |
+| MTB | ModusToolbox: Infineon's firmware build tools |
+| SSH | Secure Shell: the release deploy key is an SSH key |
+| PC | The owner's Windows computer, where firmware is built, signed and flashed |
+
+**ECU side**
+
+| Term | Meaning |
+|---|---|
+| ECU | Electronic Control Unit: here Node A (gateway) and Node B (actuator) |
+| CAN FD | Controller Area Network with Flexible Data rate: the bus between the nodes |
+| SecOC | Secure Onboard Communication: a MAC and freshness on each CAN frame (ADR-0021) |
+| MAC | Message Authentication Code |
+| ECDSA P-256 | The signature algorithm for firmware images (ADR-0019) |
+| FBL | Flash Bootloader on Node A: verifies the app image before it runs |
+| M0+ | The Cortex-M0+ security core that holds the keys and does the crypto |
+| ROM | The chip's built-in boot code, the root of trust |
+| UDS | Unified Diagnostic Services: one way to flash the app |
+| eFuse | One-time bits in the chip; writing one cannot be undone |
+| SFlash | Supervisory flash: the chip's configuration and protection settings |
