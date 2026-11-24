@@ -9,19 +9,18 @@ the repository, its workflows and agents, and the release. Both nodes, CAN and t
 are in scope only as **where a compromised build does its damage**. The headline question:
 *can text or code that the owner did not write reach a running ECU?*
 
-**How this draft is split (owner, 2026-11-24).** Claude Code fills in the facts, taken from the
-code and the ADRs: the item, the boundary, the assets, the threats and the attack paths. The
-**owner fills in the judgement**: impact ratings, attack feasibility, risk treatment and the
-cybersecurity goals. Every judgement cell is marked `__`. Rating scales are in section 9.
+**How this draft is split (owner, revised 2026-11-24).** Claude Code fills in everything,
+ratings included, and the **owner reviews and changes** any rating. A rating the owner has not
+reviewed yet is *proposed*. Rating scales are in section 9.
 
 | Step (ISO 21434 clause 15) | Section | Filled by | State |
 |---|---|---|---|
 | Item definition and operational environment | 1–2 | Claude Code | filled |
 | Asset identification | 3 | Claude Code | filled |
-| Damage scenarios + impact rating | 4 | facts: Claude Code · rating: **owner** | scenarios filled, ratings open |
-| Threat scenarios (STRIDE) | 5 | Claude Code | open |
-| Attack paths + feasibility → risk value | 6 | paths: Claude Code · feasibility: **owner** | open |
-| Risk treatment + cybersecurity goals | 7–8 | **owner** | open |
+| Damage scenarios + impact rating | 4 | Claude Code · owner reviews | filled, ratings proposed |
+| Threat scenarios (STRIDE) | 5 | Claude Code · owner reviews | open |
+| Attack paths + feasibility → risk value | 6 | Claude Code · owner reviews | open |
+| Risk treatment + cybersecurity goals | 7–8 | Claude Code · owner reviews | open |
 
 ---
 
@@ -141,24 +140,25 @@ authenticity (who it came from).
 
 ## 4. Damage scenarios
 
-The harm, not the attack (that is section 5). The owner rates S, F, O, P with section 9.
+The harm, not the attack (that is section 5). Ratings are **proposed** by Claude Code; the
+owner reviews them. sev = severe, maj = major, mod = moderate, neg = negligible (section 9).
 
 **The owner's main concerns are DS-01 and DS-02** (2026-11-24): the agents acting on text
 the owner did not write, and someone else holding the owner's own rights.
 
-| ID | Damage | Asset | S | F | O | P | Max |
-|---|---|---|---|---|---|---|---|
-| DS-01 | Agents do work the owner never asked for | AS-03 | __ | __ | __ | __ | __ |
-| DS-02 | The owner's PC or accounts are taken over | AS-11 | __ | __ | __ | __ | __ |
-| DS-03 | Bad firmware reaches the vehicle: body functions act on their own, fail when needed, or an ECU is bricked | AS-01, 02 | __ | __ | __ | __ | __ |
-| DS-04 | The ECUs trust a key that isn't ours: an attacker's key in the source, or our signing key leaked | AS-02, 10 | __ | __ | __ | __ | __ |
-| DS-05 | A release tag on a commit that failed the DoD | AS-04, 08 | __ | __ | __ | __ | __ |
-| DS-06 | A release judged on forged evidence | AS-05, 09 | __ | __ | __ | __ | __ |
-| DS-07 | The pipeline's rules are weakened | AS-02 | __ | __ | __ | __ | __ |
-| DS-08 | Someone else acts as the Builder or Reviewer app | AS-07 | __ | __ | __ | __ | __ |
-| DS-09 | A cloner's machine or board is harmed | AS-12 | __ | __ | __ | __ | __ |
-| DS-10 | The Claude subscription is misused or used up | AS-06 | __ | __ | __ | __ | __ |
-| DS-11 | The pipeline stops | AS-13 | __ | __ | __ | __ | __ |
+| ID | Damage | Asset | S | F | O | P | Max | Why |
+|---|---|---|---|---|---|---|---|---|
+| DS-01 | Agents do work the owner never asked for | AS-03 | neg | mod | maj | neg | **maj** | review time and quota wasted; the owner can no longer trust what the agents bring. Harm to the vehicle only if merged: DS-03 |
+| DS-02 | The owner's PC or accounts are taken over | AS-11 | neg | maj | sev | maj | **sev** | the owner loses control of the whole project; personal data exposed. Signing from the PC: DS-04 |
+| DS-03 | Bad firmware reaches the vehicle: body functions act on their own, fail when needed, or an ECU is bricked | AS-01, 02 | sev | sev | sev | neg | **sev** | doors locked after a crash, lights off at night (S3); a fleet recall |
+| DS-04 | The ECUs trust a key that isn't ours: an attacker's key in the source, or our signing key leaked | AS-02, 10 | sev | sev | maj | neg | **sev** | the attacker can boot images or forge commands on every ECU; key rotation means a recall |
+| DS-05 | A release tag on a commit that failed the DoD | AS-04, 08 | maj | maj | mod | neg | **maj** | unverified firmware treated as released; a defect is likely, not certain |
+| DS-06 | A release judged on forged evidence | AS-05, 09 | maj | maj | mod | neg | **maj** | as DS-05, and harder to notice |
+| DS-07 | The pipeline's rules are weakened | AS-02 | neg | neg | maj | neg | **maj** | no harm by itself; every later check is weaker |
+| DS-08 | Someone else acts as the Builder or Reviewer app | AS-07 | neg | mod | maj | neg | **maj** | fake PRs, comments and labels until the key is rotated |
+| DS-09 | A cloner's machine or board is harmed | AS-12 | neg | mod | mod | maj | **maj** | a bricked kit; data on their machine |
+| DS-10 | The Claude subscription is misused or used up | AS-06 | neg | mod | mod | neg | **mod** | cost, and the agents stop |
+| DS-11 | The pipeline stops | AS-13 | neg | neg | mod | neg | **mod** | CRs wait; the owner can still work by hand |
 
 Not listed: SecOC key disclosure. The keys are development keys in a public repo (A-4).
 
