@@ -81,7 +81,7 @@ drawn because that is where damage lands; its own security functions are outside
 
 | Out of scope | Why | Treated as |
 |---|---|---|
-| GitHub (including its hosted runners) and Anthropic as platforms | not under the owner's control | **trusted** (owner, 2026-11-24): assumption A-7. Third-party actions and npm/PyPI packages are not: threat TS-09 |
+| GitHub (including its hosted runners) and Anthropic as platforms | not under the owner's control | **trusted** (owner, 2026-11-24): assumption A-7. Third-party actions and npm/PyPI packages are not: threat TS-10 |
 | The ECUs' own security functions: secure boot (ADR-0016) and SecOC (ADR-0021) | they are not part of the pipeline, and their own weaknesses belong to a later TARA of the ECUs | **the place where damage lands**, and a control whose source and keys pass through the pipeline (AS-01, AS-02). Not analysed for their own weaknesses |
 | The model's own behaviour | not under the owner's control | **untrusted**: an agent may do anything its sandbox allows |
 | Physical attacks on the boards, CAN bus intrusion from outside the bench | that belongs to the later TARA of the ECUs | out; listed in section 8 |
