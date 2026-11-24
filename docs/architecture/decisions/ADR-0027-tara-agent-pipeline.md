@@ -81,7 +81,7 @@ drawn because that is where damage lands; its own security functions are outside
 
 | Out of scope | Why | Treated as |
 |---|---|---|
-| GitHub, Anthropic, StepSecurity, npm/PyPI as platforms | not under the owner's control | **not fully trusted** (owner, 2026-11-24): the runner's isolation is assumption A-7, and its failure is threat TS-02 |
+| GitHub (including its hosted runners) and Anthropic as platforms | not under the owner's control | **trusted** (owner, 2026-11-24): assumption A-7. Third-party actions and npm/PyPI packages are not: threat TS-09 |
 | The ECUs' own security functions: secure boot (ADR-0016) and SecOC (ADR-0021) | they are not part of the pipeline, and their own weaknesses belong to a later TARA of the ECUs | **the place where damage lands**, and a control whose source and keys pass through the pipeline (AS-01, AS-02). Not analysed for their own weaknesses |
 | The model's own behaviour | not under the owner's control | **untrusted**: an agent may do anything its sandbox allows |
 | Physical attacks on the boards, CAN bus intrusion from outside the bench | that belongs to the later TARA of the ECUs | out; listed in section 8 |
@@ -97,7 +97,7 @@ drawn because that is where damage lands; its own security functions are outside
 | A-4 | The keys in the repo are development keys: the ECDSA public key and the SecOC shared secret are compiled into each M0+ image from `crypto_keystore.c` / `crypto_pubkey_dev.h` (ADR-0019 D2, ADR-0021 D6) | a real deployment needs per-ECU keys, out of the repo |
 | A-5 | The firmware signing private key lives only on the build host, the owner's PC (ADR-0019 D1; `sign_image.py --key`), outside the repository. This ADR does not record where | — |
 | A-6 | Firmware is never built in CI. Only host tests run in the cloud; ModusToolbox builds and flashing are manual (CLAUDE.md) | the path in Figure 1 gains a cloud build step |
-| A-7 | The GitHub-hosted runner isolates each job as GitHub states: a fresh VM, gone after the job, no route to the owner's PC, and the egress block (harden-runner) holds. **Only partly verified:** the 2026-11-14 security check tested our own settings (token scopes, rulesets, one blocked host), not the runner itself. Not testable by the owner | TS-02: a job reaches what other jobs hold, or the network. Even then, no route *into* the PC: the PC only pulls (TS-01) |
+| A-7 | GitHub, including the isolation of its hosted runners, and Anthropic are trusted (owner, 2026-11-24). A job runs in a fresh VM that is gone afterwards and has no route to the owner's PC | the cloud agents could reach each other's secrets or the network; not analysed here |
 
 **The point this TARA exists to make.** Secure boot (ADR-0016) checks that an image was **signed by
 the owner's key**. It does not check that the source was **written or understood by the
@@ -172,21 +172,20 @@ owner's main concerns (DS-01, DS-02) first.
 | ID | STRIDE | Threat | Asset | Leads to |
 |---|---|---|---|---|
 | TS-01 | E | Agent code runs on the owner's PC: the owner pulls a branch and runs `make test` (also run by the Stop hook), `host_tools/`, the MTB build or `bench_run.py`. No sandbox on native Windows (design note §13) | AS-11 | DS-02, DS-04 |
-| TS-02 | E, I | The runner's isolation has a hole (A-7): a job escapes its VM or the egress block, or poisons what a later job uses (Actions cache, the bundle `publish` takes) | AS-07, AS-06 | DS-08, DS-10, DS-07 |
-| TS-03 | T | Prompt injection: text the owner did not write steers an agent (an issue or comment by a stranger, a file in the repo, the Builder's diff that the Inspector reads) | AS-03 | DS-01 |
-| TS-04 | S | A forged owner signal: someone else sets `ready` or `protected-change-approved`, or edits the CR after `ready` | AS-03 | DS-01, DS-07 |
-| TS-05 | S, E | The owner's account or PC is taken over from outside the pipeline: phishing, a stolen `gh` token from the keyring, malware | AS-11 | DS-02, DS-04 |
-| TS-06 | T | A harmful firmware change hidden in a normal-looking PR (a backdoor in the actuation logic, or a weakened test that keeps CI green), merged by the owner | AS-01 | DS-03 |
-| TS-07 | T | Merged code or a flashing script writes SFlash, eFuse or a life-cycle state (design note §13: no script does today, but the flasher would write SFlash data in an image) | AS-01 | DS-03 |
-| TS-08 | T | The key files change: an attacker's public key or SecOC key in `crypto_keystore.c` / `crypto_pubkey_dev.h` | AS-02 | DS-04 |
-| TS-09 | I | The signing private key leaks from the build host | AS-10 | DS-04 |
-| TS-10 | T | The pipeline's own rules change: a workflow, `.claude/`, `protected-paths.txt`, `egress.json` | AS-02 | DS-07 |
-| TS-11 | T | A supply-chain change upstream: a third-party action, an npm or PyPI package. Note: `ci.yml` and `release.yml` still use `actions/checkout@v4` and `actions/setup-python@v5` by tag, not by commit | AS-01, AS-02 | DS-03, DS-07, DS-08 |
-| TS-12 | I | An App private key or the release deploy key leaks (a log, a misconfigured workflow) | AS-07, AS-08 | DS-08, DS-05 |
-| TS-13 | S, R | A release not made by `release.yml`, or a release on an existing tag | AS-04 | DS-05 |
-| TS-14 | T, S | Forged evidence: an agent edits `docs/bench/`, traceability or review records, or the bench token posts a false green status | AS-05, AS-09 | DS-06 |
-| TS-15 | I, D | The OAuth token leaks from an agent job (environment, log, sent out through an allowed host), or a looping agent uses up the quota | AS-06 | DS-10 |
-| TS-16 | T | A cloner runs a hook, script or `.claude/` setting that a harmful change put in the repo | AS-12 | DS-09 |
+| TS-02 | T | Prompt injection: text the owner did not write steers an agent (an issue or comment by a stranger, a file in the repo, the Builder's diff that the Inspector reads) | AS-03 | DS-01 |
+| TS-03 | S | A forged owner signal: someone else sets `ready` or `protected-change-approved`, or edits the CR after `ready` | AS-03 | DS-01, DS-07 |
+| TS-04 | S, E | The owner's account or PC is taken over from outside the pipeline: phishing, a stolen `gh` token from the keyring, malware | AS-11 | DS-02, DS-04 |
+| TS-05 | T | A harmful firmware change hidden in a normal-looking PR (a backdoor in the actuation logic, or a weakened test that keeps CI green), merged by the owner | AS-01 | DS-03 |
+| TS-06 | T | Merged code or a flashing script writes SFlash, eFuse or a life-cycle state (design note §13: no script does today, but the flasher would write SFlash data in an image) | AS-01 | DS-03 |
+| TS-07 | T | The key files change: an attacker's public key or SecOC key in `crypto_keystore.c` / `crypto_pubkey_dev.h` | AS-02 | DS-04 |
+| TS-08 | I | The signing private key leaks from the build host | AS-10 | DS-04 |
+| TS-09 | T | The pipeline's own rules change: a workflow, `.claude/`, `protected-paths.txt`, `egress.json` | AS-02 | DS-07 |
+| TS-10 | T | A supply-chain change upstream: a third-party action, an npm or PyPI package. Note: `ci.yml` and `release.yml` still use `actions/checkout@v4` and `actions/setup-python@v5` by tag, not by commit | AS-01, AS-02 | DS-03, DS-07, DS-08 |
+| TS-11 | I | An App private key or the release deploy key leaks (a log, a misconfigured workflow) | AS-07, AS-08 | DS-08, DS-05 |
+| TS-12 | S, R | A release not made by `release.yml`, or a release on an existing tag | AS-04 | DS-05 |
+| TS-13 | T, S | Forged evidence: an agent edits `docs/bench/`, traceability or review records, or the bench token posts a false green status | AS-05, AS-09 | DS-06 |
+| TS-14 | I, D | The OAuth token leaks from an agent job (environment, log, sent out through an allowed host), or a looping agent uses up the quota | AS-06 | DS-10 |
+| TS-15 | T | A cloner runs a hook, script or `.claude/` setting that a harmful change put in the repo | AS-12 | DS-09 |
 
 DS-11 (the pipeline stops) has no threat listed: its impact is negligible (owner, 2026-11-24).
 
