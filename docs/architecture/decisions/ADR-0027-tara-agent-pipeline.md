@@ -81,7 +81,7 @@ drawn because that is where damage lands; its own security functions are outside
 
 | Out of scope | Why | Treated as |
 |---|---|---|
-| GitHub, Anthropic, StepSecurity, npm/PyPI as platforms | not under the owner's control | trusted; their compromise is an accepted residual risk (section 8) |
+| GitHub, Anthropic, StepSecurity, npm/PyPI as platforms | not under the owner's control | **not fully trusted** (owner, 2026-11-24): the runner's isolation is assumption A-7, and its failure is threat TS-02 |
 | The ECUs' own security functions: secure boot (ADR-0016) and SecOC (ADR-0021) | they are not part of the pipeline, and their own weaknesses belong to a later TARA of the ECUs | **the place where damage lands**, and a control whose source and keys pass through the pipeline (AS-01, AS-02). Not analysed for their own weaknesses |
 | The model's own behaviour | not under the owner's control | **untrusted**: an agent may do anything its sandbox allows |
 | Physical attacks on the boards, CAN bus intrusion from outside the bench | that belongs to the later TARA of the ECUs | out; listed in section 8 |
@@ -97,6 +97,7 @@ drawn because that is where damage lands; its own security functions are outside
 | A-4 | The keys in the repo are development keys: the ECDSA public key and the SecOC shared secret are compiled into each M0+ image from `crypto_keystore.c` / `crypto_pubkey_dev.h` (ADR-0019 D2, ADR-0021 D6) | a real deployment needs per-ECU keys, out of the repo |
 | A-5 | The firmware signing private key lives only on the build host, the owner's PC (ADR-0019 D1; `sign_image.py --key`), outside the repository. This ADR does not record where | — |
 | A-6 | Firmware is never built in CI. Only host tests run in the cloud; ModusToolbox builds and flashing are manual (CLAUDE.md) | the path in Figure 1 gains a cloud build step |
+| A-7 | The GitHub-hosted runner isolates each job as GitHub states: a fresh VM, gone after the job, no route to the owner's PC, and the egress block (harden-runner) holds. **Only partly verified:** the 2026-11-14 security check tested our own settings (token scopes, rulesets, one blocked host), not the runner itself. Not testable by the owner | TS-02: a job reaches what other jobs hold, or the network. Even then, no route *into* the PC: the PC only pulls (TS-01) |
 
 **The point this TARA exists to make.** Secure boot (ADR-0016) checks that an image was **signed by
 the owner's key**. It does not check that the source was **written or understood by the
@@ -167,7 +168,8 @@ Not listed: SecOC key disclosure. The keys are development keys in a public repo
 | ID | STRIDE | Threat scenario | Asset | Leads to |
 |---|---|---|---|---|
 | TS-01 | E (elevation) | Agent-written code leaves the cloud sandbox **through the owner**: the owner pulls a branch and runs it on the PC (`make test`, the Stop hook's automatic `make test`, `host_tools/` scripts, the MTB build, `bench_run.py`). Native Windows gives it no sandbox (design note §13), so it runs with the owner's rights: `gh` login, SSH key, signing key, the board | AS-03 → AS-11 | DS-02, DS-04 |
-| TS-02 | *(to fill)* | | | DS-__ |
+| TS-02 | E, I (disclosure) | The runner's isolation has a hole (A-7 false): an agent job escapes its VM or the egress block, or poisons what a later job uses (the Actions cache, the bundle artifact `publish` takes), and so reaches the App tokens, other secrets or any host | AS-07, AS-06, AS-02 | DS-08, DS-10, DS-07 |
+| TS-03 | *(to fill)* | | | DS-__ |
 
 ## 6. Attack paths, feasibility and risk
 
