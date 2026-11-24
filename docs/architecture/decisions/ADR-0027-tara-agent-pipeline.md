@@ -19,7 +19,7 @@ reviewed yet is *proposed*. Rating scales are in section 9.
 | Asset identification | 3 | Claude Code | filled |
 | Damage scenarios + impact rating | 4 | Claude Code · owner reviews | filled, ratings proposed |
 | Threat scenarios (STRIDE) | 5 | Claude Code · owner reviews | filled, to review |
-| Attack paths + feasibility → risk value | 6 | Claude Code · owner reviews | open |
+| Attack paths + feasibility → risk value | 6 | Claude Code · owner reviews | filled, to review |
 | Risk treatment + cybersecurity goals | 7–8 | Claude Code · owner reviews | open |
 
 ---
@@ -192,12 +192,32 @@ DS-11 (the pipeline stops) has no threat listed: its impact is negligible (owner
 
 ## 6. Attack paths, feasibility and risk
 
-Feasibility by attack potential (elapsed time, expertise, knowledge of the item, window of
-opportunity, equipment). Risk value from the matrix in section 9.
+One path per threat, rated **with today's controls**. Feasibility: high · medium · low · very
+low (how easy for an attacker: time, skill, knowledge, opportunity, tools). Impact is the
+highest DS the threat leads to. Risk from the matrix in section 9. All **proposed**; the owner
+reviews.
 
-| ID | Attack path (steps) | Threat | Feasibility | Impact | Risk |
-|---|---|---|---|---|---|
-| AP-01 | *(to fill)* | TS-__ | __ | __ | __ |
+| ID | Threat | Attack path | Feasibility | Impact | Risk | Why this feasibility |
+|---|---|---|---|---|---|---|
+| AP-01 | TS-01 | steer the Builder → payload in a test → owner pulls and runs `make test` | medium | sev | **4** | a payload in a test is easy to hide; the owner runs branches before reading every line |
+| AP-02 | TS-02 | AP-01, or injected text in a local Claude Code session → read `password.txt` → push, comment or web request | medium | sev | **4** | no OS sandbox on the PC; any file the owner can read is reachable |
+| AP-03 | TS-03 | a stranger writes an issue or comment → an agent follows it | low | maj | 2 | agents act only on owner text pinned at `ready` (ADR-0026 D5); repo files and diffs are still read |
+| AP-04 | TS-04 | an app or another account sets `ready` → the Builder takes the CR | very low | maj | 1 | `cr_queue.py` accepts only the owner as the last to set it |
+| AP-05 | TS-05 | phishing or malware → the owner's `gh` token or browser session | medium | sev | **4** | a common attack, outside every pipeline control |
+| AP-06 | TS-06 | backdoor in a normal PR → Inspector misses it → owner approves | medium | sev | **4** | one reviewer, two or more PRs a week; small logic changes are easy to miss |
+| AP-07 | TS-07 | merged code writes eFuse or SFlash → the board is flashed | low | sev | 3 | no script calls those APIs today; it needs a merge and a flash |
+| AP-08 | TS-08 | a PR swaps a key in `crypto_keystore.c` → merged → built | low | sev | 3 | a protected path: needs the owner's approval label; the diff is small and visible |
+| AP-09 | TS-09 | PC compromised (AP-01, AP-05) → find and copy the signing key | low | sev | 3 | needs a PC compromise first |
+| AP-10 | TS-10 | a PR changes a workflow or `.claude/` → merged | very low | maj | 1 | the Builder app has no Workflows permission; protected paths need the owner's label |
+| AP-11 | TS-11 | an upstream action or package is replaced → the next run uses it | low | sev | 3 | most actions are pinned to a commit; `ci.yml` and `release.yml` are not; packages are not pinned by hash |
+| AP-12 | TS-12 | a key printed in a log → copied | very low | maj | 1 | keys exist only in the token-minting step or the approved `release` environment |
+| AP-13 | TS-13 | a release made by hand, or on an existing tag | low | maj | 2 | the release check flags any release not made by `release.yml` |
+| AP-14 | TS-14 | a PR edits `docs/bench/` or a review record → merged as evidence | medium | maj | 3 | `docs/bench/` and `docs/review/` are **not** protected paths |
+| AP-15 | TS-15 | injected text makes an agent send the OAuth token to an allowed host | low | mod | 2 | the token is scrubbed from subprocesses (best effort); the input is owner-only |
+| AP-16 | TS-16 | a harmful hook or `.claude/` setting merged → a cloner runs it | low | maj | 2 | `.claude/` is a protected path; hooks are never installed automatically |
+
+**Highest risks (4):** AP-01, AP-02, AP-05, AP-06. Three of the four run through the owner's
+PC or the owner's review, not through the cloud.
 
 ## 7. Risk treatment
 
