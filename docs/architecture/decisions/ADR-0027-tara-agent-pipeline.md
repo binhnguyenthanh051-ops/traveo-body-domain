@@ -143,16 +143,19 @@ authenticity (who it came from).
 
 The harm, not the attack (that is section 5). The owner rates S, F, O, P with section 9.
 
+**The owner's main concerns are DS-01 and DS-02** (2026-11-24): the agents acting on text
+the owner did not write, and someone else holding the owner's own rights.
+
 | ID | Damage | Asset | S | F | O | P | Max |
 |---|---|---|---|---|---|---|---|
-| DS-01 | Bad firmware reaches the vehicle: body functions act on their own, fail when needed, or an ECU is bricked | AS-01, 02 | __ | __ | __ | __ | __ |
-| DS-02 | The ECUs trust a key that isn't ours: an attacker's key in the source, or our signing key leaked | AS-02, 10 | __ | __ | __ | __ | __ |
-| DS-03 | A release tag on a commit that failed the DoD | AS-04, 08 | __ | __ | __ | __ | __ |
-| DS-04 | A release judged on forged evidence | AS-05, 09 | __ | __ | __ | __ | __ |
-| DS-05 | The pipeline's rules are weakened | AS-02 | __ | __ | __ | __ | __ |
-| DS-06 | Agents do work the owner never asked for | AS-03 | __ | __ | __ | __ | __ |
-| DS-07 | Someone else acts as the Builder or Reviewer app | AS-07 | __ | __ | __ | __ | __ |
-| DS-08 | The owner's PC or accounts are taken over | AS-11 | __ | __ | __ | __ | __ |
+| DS-01 | Agents do work the owner never asked for | AS-03 | __ | __ | __ | __ | __ |
+| DS-02 | The owner's PC or accounts are taken over | AS-11 | __ | __ | __ | __ | __ |
+| DS-03 | Bad firmware reaches the vehicle: body functions act on their own, fail when needed, or an ECU is bricked | AS-01, 02 | __ | __ | __ | __ | __ |
+| DS-04 | The ECUs trust a key that isn't ours: an attacker's key in the source, or our signing key leaked | AS-02, 10 | __ | __ | __ | __ | __ |
+| DS-05 | A release tag on a commit that failed the DoD | AS-04, 08 | __ | __ | __ | __ | __ |
+| DS-06 | A release judged on forged evidence | AS-05, 09 | __ | __ | __ | __ | __ |
+| DS-07 | The pipeline's rules are weakened | AS-02 | __ | __ | __ | __ | __ |
+| DS-08 | Someone else acts as the Builder or Reviewer app | AS-07 | __ | __ | __ | __ | __ |
 | DS-09 | A cloner's machine or board is harmed | AS-12 | __ | __ | __ | __ | __ |
 | DS-10 | The Claude subscription is misused or used up | AS-06 | __ | __ | __ | __ | __ |
 | DS-11 | The pipeline stops | AS-13 | __ | __ | __ | __ | __ |
