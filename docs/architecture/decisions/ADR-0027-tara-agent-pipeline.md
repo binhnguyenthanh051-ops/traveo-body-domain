@@ -234,5 +234,6 @@ why.*
 - **One TARA of the pipeline and the full body network together.** Rejected for W48: two items
   in one analysis do not fit a week. The TARA of the ECUs is a later milestone; this one already
   reaches the ECUs through Figure 1.
-- **Claude Code rates everything, the owner reviews.** Faster, but the judgement would not be
-  the owner's, and the design note says the owner writes this ADR.
+- **The owner rates every cell from scratch.** Chosen first, then changed on 2026-11-24: too
+  many cells for one week. Now Claude Code proposes and the owner reviews, so the judgement
+  that stands is still the owner's.
