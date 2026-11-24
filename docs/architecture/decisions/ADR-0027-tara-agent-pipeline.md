@@ -145,20 +145,17 @@ The harm, not the attack (that is section 5). The owner rates S, F, O, P with se
 
 | ID | Damage | Asset | S | F | O | P | Max |
 |---|---|---|---|---|---|---|---|
-| DS-01 | Doors, lights or windows act without the driver asking | AS-01 | __ | __ | __ | __ | __ |
-| DS-02 | Doors, lights or windows don't work when needed | AS-01 | __ | __ | __ | __ | __ |
-| DS-03 | A signed image bricks an ECU for good | AS-01, 02 | __ | __ | __ | __ | __ |
-| DS-04 | ECUs trust an attacker's signing or SecOC key | AS-02 | __ | __ | __ | __ | __ |
-| DS-05 | Images are signed outside the pipeline, unreviewed | AS-10 | __ | __ | __ | __ | __ |
-| DS-06 | A release tag on a commit that failed the DoD | AS-04, 08 | __ | __ | __ | __ | __ |
-| DS-07 | A release judged on forged evidence | AS-05, 09 | __ | __ | __ | __ | __ |
-| DS-08 | The pipeline's rules are weakened | AS-02 | __ | __ | __ | __ | __ |
-| DS-09 | Agents do work the owner never asked for | AS-03 | __ | __ | __ | __ | __ |
-| DS-10 | Someone else acts as the Builder or Reviewer app | AS-07 | __ | __ | __ | __ | __ |
-| DS-11 | The owner's PC or accounts are taken over | AS-11 | __ | __ | __ | __ | __ |
-| DS-12 | A cloner's machine or board is harmed | AS-12 | __ | __ | __ | __ | __ |
-| DS-13 | The Claude subscription is misused or used up | AS-06 | __ | __ | __ | __ | __ |
-| DS-14 | The pipeline stops | AS-13 | __ | __ | __ | __ | __ |
+| DS-01 | Bad firmware reaches the vehicle: body functions act on their own, fail when needed, or an ECU is bricked | AS-01, 02 | __ | __ | __ | __ | __ |
+| DS-02 | The ECUs trust a key that isn't ours: an attacker's key in the source, or our signing key leaked | AS-02, 10 | __ | __ | __ | __ | __ |
+| DS-03 | A release tag on a commit that failed the DoD | AS-04, 08 | __ | __ | __ | __ | __ |
+| DS-04 | A release judged on forged evidence | AS-05, 09 | __ | __ | __ | __ | __ |
+| DS-05 | The pipeline's rules are weakened | AS-02 | __ | __ | __ | __ | __ |
+| DS-06 | Agents do work the owner never asked for | AS-03 | __ | __ | __ | __ | __ |
+| DS-07 | Someone else acts as the Builder or Reviewer app | AS-07 | __ | __ | __ | __ | __ |
+| DS-08 | The owner's PC or accounts are taken over | AS-11 | __ | __ | __ | __ | __ |
+| DS-09 | A cloner's machine or board is harmed | AS-12 | __ | __ | __ | __ | __ |
+| DS-10 | The Claude subscription is misused or used up | AS-06 | __ | __ | __ | __ | __ |
+| DS-11 | The pipeline stops | AS-13 | __ | __ | __ | __ | __ |
 
 Not listed: SecOC key disclosure. The keys are development keys in a public repo (A-4).
 
