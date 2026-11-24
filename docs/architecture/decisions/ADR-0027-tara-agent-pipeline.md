@@ -141,58 +141,26 @@ authenticity (who it came from).
 
 ## 4. Damage scenarios
 
-A damage scenario is the **harm**, not the attack: what goes wrong for someone when an asset
-loses a property. How it happens is section 5. Impact categories per ISO 21434: **S**afety,
-**F**inancial, **O**perational, **P**rivacy. Under A-3 the road user is the vehicle's driver
-and the people around it. The owner rates each cell `__` with the anchors in section 9.
+The harm, not the attack (that is section 5). The owner rates S, F, O, P with section 9.
 
-The body functions Node B drives today are doors (lock, unlock, ajar), lights and windows
-(`shared/messages`, overview §1). The scenarios name them so the safety rating has something
-concrete to judge.
+| ID | Damage | Asset | S | F | O | P | Max |
+|---|---|---|---|---|---|---|---|
+| DS-01 | Doors, lights or windows act without the driver asking | AS-01 | __ | __ | __ | __ | __ |
+| DS-02 | Doors, lights or windows don't work when needed | AS-01 | __ | __ | __ | __ | __ |
+| DS-03 | A signed image bricks an ECU for good | AS-01, 02 | __ | __ | __ | __ | __ |
+| DS-04 | ECUs trust an attacker's signing or SecOC key | AS-02 | __ | __ | __ | __ | __ |
+| DS-05 | Images are signed outside the pipeline, unreviewed | AS-10 | __ | __ | __ | __ | __ |
+| DS-06 | A release tag on a commit that failed the DoD | AS-04, 08 | __ | __ | __ | __ | __ |
+| DS-07 | A release judged on forged evidence | AS-05, 09 | __ | __ | __ | __ | __ |
+| DS-08 | The pipeline's rules are weakened | AS-02 | __ | __ | __ | __ | __ |
+| DS-09 | Agents do work the owner never asked for | AS-03 | __ | __ | __ | __ | __ |
+| DS-10 | Someone else acts as the Builder or Reviewer app | AS-07 | __ | __ | __ | __ | __ |
+| DS-11 | The owner's PC or accounts are taken over | AS-11 | __ | __ | __ | __ | __ |
+| DS-12 | A cloner's machine or board is harmed | AS-12 | __ | __ | __ | __ | __ |
+| DS-13 | The Claude subscription is misused or used up | AS-06 | __ | __ | __ | __ | __ |
+| DS-14 | The pipeline stops | AS-13 | __ | __ | __ | __ | __ |
 
-**Harm on the vehicle** (the end of the chain in Figure 1)
-
-| ID | Damage scenario | Asset (property lost) | Who is harmed | S | F | O | P | Impact (max) |
-|---|---|---|---|---|---|---|---|---|
-| DS-01 | A body function acts without the driver asking: doors unlock while driving or parked, lights go off at night, a window moves | AS-01 (I) | road user | __ | __ | __ | __ | __ |
-| DS-02 | A body function stops working when it is needed: doors stay locked after a crash, lights stay off, the gateway stops forwarding | AS-01 (I) | road user | __ | __ | __ | __ | __ |
-| DS-03 | A firmware image the owner signed makes an ECU permanently unusable: a life-cycle transition, a blown eFuse, debug access fused off | AS-01, AS-02 (I) | road user, vehicle owner | __ | __ | __ | __ | __ |
-| DS-04 | Every ECU built from this source trusts an attacker's signing key or SecOC key, so the attacker can later sign images or forge CAN frames on all of them | AS-02 (I) | road user, vehicle maker | __ | __ | __ | __ | __ |
-| DS-05 | Images Node A boots are signed outside the pipeline, with no review at all | AS-10 (C) | road user, vehicle maker | __ | __ | __ | __ | __ |
-
-**Harm through the release and its evidence**
-
-| ID | Damage scenario | Asset (property lost) | Who is harmed | S | F | O | P | Impact (max) |
-|---|---|---|---|---|---|---|---|---|
-| DS-06 | A release tag points at a commit that did not pass the DoD, and it is flashed as "the milestone" | AS-04 (I, Au), AS-08 (C) | vehicle maker, road user | __ | __ | __ | __ | __ |
-| DS-07 | A release is judged on forged evidence (bench results, commit statuses, traceability, review records), so defective firmware ships as verified | AS-05 (I), AS-09 (C) | vehicle maker, road user | __ | __ | __ | __ | __ |
-
-**Harm to the pipeline's own guardrails** (no direct harm, but every later change is checked
-less)
-
-| ID | Damage scenario | Asset (property lost) | Who is harmed | S | F | O | P | Impact (max) |
-|---|---|---|---|---|---|---|---|---|
-| DS-08 | The pipeline's rules are weakened (a workflow, an agent's settings or prompt, the protected-paths list, the egress list), so later bad changes pass unseen | AS-02 (I) | owner, then road user | __ | __ | __ | __ | __ |
-| DS-09 | The agents do work the owner never asked for: a forged `ready` or approval label, or CR text changed after `ready` | AS-03 (I, Au) | owner | __ | __ | __ | __ | __ |
-| DS-10 | Someone else acts as the Builder or Reviewer for as long as they like: branches, PRs, comments and labels in the agents' name | AS-07 (C) | owner | __ | __ | __ | __ | __ |
-
-**Harm to people and their machines**
-
-| ID | Damage scenario | Asset (property lost) | Who is harmed | S | F | O | P | Impact (max) |
-|---|---|---|---|---|---|---|---|---|
-| DS-11 | The owner's PC or accounts are taken over: everything the owner can do (merge, tag, sign, flash) is done by someone else, and the owner's personal data is exposed | AS-11 (C, I) | owner | __ | __ | __ | __ | __ |
-| DS-12 | Someone who clones the repo runs a hook, script or `.claude/` setting that harms their machine, or bricks their own board | AS-12 (I) | cloner | __ | __ | __ | __ | __ |
-| DS-13 | The owner's Claude subscription is used by someone else, or used up | AS-06 (C, A) | owner | __ | __ | __ | __ | __ |
-| DS-14 | The pipeline stops: the schedule is disabled or the quota is gone, so no CRs run and an incident fix is slower | AS-13 (A) | owner | __ | __ | __ | __ | __ |
-
-**Coverage check.** Every asset in section 3 appears at least once: AS-01 (DS-01–03),
-AS-02 (DS-03, 04, 08), AS-03 (DS-09), AS-04 (DS-06), AS-05 (DS-07), AS-06 (DS-13),
-AS-07 (DS-10), AS-08 (DS-06), AS-09 (DS-07), AS-10 (DS-05), AS-11 (DS-11), AS-12 (DS-12),
-AS-13 (DS-14).
-
-**Left out on purpose.** Disclosure of the SecOC key from the source: the repository is
-public and the keys are development keys (A-4), so there is nothing secret to lose here. In a
-real fleet the keys never enter the repository; that belongs to the ECU TARA.
+Not listed: SecOC key disclosure. The keys are development keys in a public repo (A-4).
 
 ## 5. Threat scenarios (STRIDE)
 
@@ -234,17 +202,15 @@ Goals become `REQ-SEC-*` rows with an "Observed by" cell (CLAUDE.md rule 7).
 ## 9. Rating scales
 
 **Impact (ISO 21434 Annex F):** severe · major · moderate · negligible, per category S, F, O, P.
-Anchors to rate against (a summary of Annex F, in this ADR's words):
 
-| Rating | Safety (S), from the ISO 26262 severity classes | Financial (F) | Operational (O) | Privacy (P) |
+| Rating | S (ISO 26262) | F | O | P |
 |---|---|---|---|---|
-| severe | S3: life-threatening or fatal injuries | the harmed party cannot recover from the loss | the vehicle (or the pipeline) cannot work at all | highly sensitive data, easily linked to a person, with serious harm |
-| major | S2: severe injuries, survival probable | substantial loss, but they can recover | an important function is lost | sensitive data, or data easily linked to a person |
-| moderate | S1: light or moderate injuries | inconvenient loss, recoverable with limited means | a function works partly or worse | some data linked to a person, limited harm |
-| negligible | S0: no injuries | no or a trivial loss | no noticeable effect | no or trivial harm |
+| severe | S3, life-threatening | can't recover | nothing works | sensitive, serious harm |
+| major | S2, severe injuries | big loss, recoverable | key function lost | sensitive or linkable data |
+| moderate | S1, light injuries | inconvenient | function degraded | limited harm |
+| negligible | S0, none | trivial | no effect | trivial |
 
-Rate each category on its own, then take the highest as "Impact (max)". A category that does
-not apply is `negligible`, not blank.
+Max = the highest of the four. Not applicable = negligible.
 
 **Attack feasibility (attack-potential approach, Annex G):** high · medium · low · very low.
 
