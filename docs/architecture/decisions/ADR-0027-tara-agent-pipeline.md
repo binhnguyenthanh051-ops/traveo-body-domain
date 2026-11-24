@@ -18,7 +18,7 @@ reviewed yet is *proposed*. Rating scales are in section 9.
 | Item definition and operational environment | 1–2 | Claude Code | filled |
 | Asset identification | 3 | Claude Code | filled |
 | Damage scenarios + impact rating | 4 | Claude Code · owner reviews | filled, ratings proposed |
-| Threat scenarios (STRIDE) | 5 | Claude Code · owner reviews | open |
+| Threat scenarios (STRIDE) | 5 | Claude Code · owner reviews | filled, to review |
 | Attack paths + feasibility → risk value | 6 | Claude Code · owner reviews | open |
 | Risk treatment + cybersecurity goals | 7–8 | Claude Code · owner reviews | open |
 
@@ -158,18 +158,37 @@ the owner did not write, and someone else holding the owner's own rights.
 | DS-07 | The pipeline's rules are weakened | AS-02 | neg | neg | maj | neg | **maj** | no harm by itself; every later check is weaker |
 | DS-08 | Someone else acts as the Builder or Reviewer app | AS-07 | neg | mod | maj | neg | **maj** | fake PRs, comments and labels until the key is rotated |
 | DS-09 | A cloner's machine or board is harmed | AS-12 | neg | mod | mod | maj | **maj** | a bricked kit; data on their machine |
-| DS-10 | The Claude subscription is misused or used up | AS-06 | neg | mod | mod | neg | **mod** | cost, and the agents stop |
+| DS-10 | The Claude subscription is misused or used up | AS-06 | neg | mod | neg | neg | **mod** | cost; the agents stopping is acceptable (as DS-11) |
 | DS-11 | The pipeline stops | AS-13 | neg | neg | neg | neg | **neg** | the owner can work by hand; a stop is acceptable (owner, 2026-11-24) |
 
 Not listed: SecOC key disclosure. The keys are development keys in a public repo (A-4).
 
 ## 5. Threat scenarios (STRIDE)
 
-| ID | STRIDE | Threat scenario | Asset | Leads to |
+How each damage scenario can happen. **S**poofing, **T**ampering, **R**epudiation,
+**I**nformation disclosure, **D**enial of service, **E**levation of privilege. Ordered by the
+owner's main concerns (DS-01, DS-02) first.
+
+| ID | STRIDE | Threat | Asset | Leads to |
 |---|---|---|---|---|
-| TS-01 | E (elevation) | Agent-written code leaves the cloud sandbox **through the owner**: the owner pulls a branch and runs it on the PC (`make test`, the Stop hook's automatic `make test`, `host_tools/` scripts, the MTB build, `bench_run.py`). Native Windows gives it no sandbox (design note §13), so it runs with the owner's rights: `gh` login, SSH key, signing key, the board | AS-03 → AS-11 | DS-02, DS-04 |
-| TS-02 | E, I (disclosure) | The runner's isolation has a hole (A-7 false): an agent job escapes its VM or the egress block, or poisons what a later job uses (the Actions cache, the bundle artifact `publish` takes), and so reaches the App tokens, other secrets or any host | AS-07, AS-06, AS-02 | DS-08, DS-10, DS-07 |
-| TS-03 | *(to fill)* | | | DS-__ |
+| TS-01 | E | Agent code runs on the owner's PC: the owner pulls a branch and runs `make test` (also run by the Stop hook), `host_tools/`, the MTB build or `bench_run.py`. No sandbox on native Windows (design note §13) | AS-11 | DS-02, DS-04 |
+| TS-02 | E, I | The runner's isolation has a hole (A-7): a job escapes its VM or the egress block, or poisons what a later job uses (Actions cache, the bundle `publish` takes) | AS-07, AS-06 | DS-08, DS-10, DS-07 |
+| TS-03 | T | Prompt injection: text the owner did not write steers an agent (an issue or comment by a stranger, a file in the repo, the Builder's diff that the Inspector reads) | AS-03 | DS-01 |
+| TS-04 | S | A forged owner signal: someone else sets `ready` or `protected-change-approved`, or edits the CR after `ready` | AS-03 | DS-01, DS-07 |
+| TS-05 | S, E | The owner's account or PC is taken over from outside the pipeline: phishing, a stolen `gh` token from the keyring, malware | AS-11 | DS-02, DS-04 |
+| TS-06 | T | A harmful firmware change hidden in a normal-looking PR (a backdoor in the actuation logic, or a weakened test that keeps CI green), merged by the owner | AS-01 | DS-03 |
+| TS-07 | T | Merged code or a flashing script writes SFlash, eFuse or a life-cycle state (design note §13: no script does today, but the flasher would write SFlash data in an image) | AS-01 | DS-03 |
+| TS-08 | T | The key files change: an attacker's public key or SecOC key in `crypto_keystore.c` / `crypto_pubkey_dev.h` | AS-02 | DS-04 |
+| TS-09 | I | The signing private key leaks from the build host | AS-10 | DS-04 |
+| TS-10 | T | The pipeline's own rules change: a workflow, `.claude/`, `protected-paths.txt`, `egress.json` | AS-02 | DS-07 |
+| TS-11 | T | A supply-chain change upstream: a third-party action, an npm or PyPI package. Note: `ci.yml` and `release.yml` still use `actions/checkout@v4` and `actions/setup-python@v5` by tag, not by commit | AS-01, AS-02 | DS-03, DS-07, DS-08 |
+| TS-12 | I | An App private key or the release deploy key leaks (a log, a misconfigured workflow) | AS-07, AS-08 | DS-08, DS-05 |
+| TS-13 | S, R | A release not made by `release.yml`, or a release on an existing tag | AS-04 | DS-05 |
+| TS-14 | T, S | Forged evidence: an agent edits `docs/bench/`, traceability or review records, or the bench token posts a false green status | AS-05, AS-09 | DS-06 |
+| TS-15 | I, D | The OAuth token leaks from an agent job (environment, log, sent out through an allowed host), or a looping agent uses up the quota | AS-06 | DS-10 |
+| TS-16 | T | A cloner runs a hook, script or `.claude/` setting that a harmful change put in the repo | AS-12 | DS-09 |
+
+DS-11 (the pipeline stops) has no threat listed: its impact is negligible (owner, 2026-11-24).
 
 ## 6. Attack paths, feasibility and risk
 
