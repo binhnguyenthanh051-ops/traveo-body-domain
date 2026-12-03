@@ -17,9 +17,9 @@ reviewed yet is *proposed*. Rating scales are in section 9.
 |---|---|---|---|
 | Item definition and operational environment | 1–2 | Claude Code | filled |
 | Asset identification | 3 | Claude Code | filled |
-| Damage scenarios + impact rating | 4 | Claude Code · owner reviews | filled, ratings proposed |
+| Damage scenarios + impact rating | 4 | Claude Code · owner reviews | filled, ratings reviewed by the owner (2026-12-03) |
 | Threat scenarios (STRIDE) | 5 | Claude Code · owner reviews | filled, to review |
-| Attack paths + feasibility → risk value | 6 | Claude Code · owner reviews | filled, to review |
+| Attack paths + feasibility → risk value | 6 | Claude Code · owner reviews | filled, ratings reviewed by the owner (2026-12-03) |
 | Risk treatment | 7 | Claude Code · owner reviews | filled, reviewed by the owner (2026-12-03) |
 | Cybersecurity goals + residual risk | 8 | Claude Code · owner reviews | open |
 
@@ -142,8 +142,8 @@ authenticity (who it came from).
 
 ## 4. Damage scenarios
 
-The harm, not the attack (that is section 5). Ratings are **proposed** by Claude Code; the
-owner reviews them. sev = severe, maj = major, mod = moderate, neg = negligible (section 9).
+The harm, not the attack (that is section 5). Ratings proposed by Claude Code and
+accepted by the owner on 2026-12-03. sev = severe, maj = major, mod = moderate, neg = negligible (section 9).
 
 **The owner's main concerns are DS-01 and DS-02** (2026-11-24): the agents acting on text
 the owner did not write, and someone else holding the owner's own rights.
@@ -179,7 +179,7 @@ Six ways in. STRIDE letters: section 11.
 
 ## 6. Attack paths, feasibility and risk
 
-Rated with today's controls. Proposed; the owner reviews.
+Rated with today's controls. Proposed by Claude Code, accepted by the owner on 2026-12-03.
 
 | ID | Attack path | Feasibility | Impact | Risk | Why |
 |---|---|---|---|---|---|
