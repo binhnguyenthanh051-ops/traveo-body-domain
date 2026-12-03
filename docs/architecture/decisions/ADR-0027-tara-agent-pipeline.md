@@ -20,7 +20,8 @@ reviewed yet is *proposed*. Rating scales are in section 9.
 | Damage scenarios + impact rating | 4 | Claude Code · owner reviews | filled, ratings proposed |
 | Threat scenarios (STRIDE) | 5 | Claude Code · owner reviews | filled, to review |
 | Attack paths + feasibility → risk value | 6 | Claude Code · owner reviews | filled, to review |
-| Risk treatment + cybersecurity goals | 7–8 | Claude Code · owner reviews | open |
+| Risk treatment | 7 | Claude Code · owner reviews | filled, proposed (2026-12-03) |
+| Cybersecurity goals + residual risk | 8 | Claude Code · owner reviews | open |
 
 ---
 
@@ -193,9 +194,39 @@ Rated with today's controls. Proposed; the owner reviews.
 
 ## 7. Risk treatment
 
-| Risk | Treatment (avoid / reduce / share / retain) | Existing controls | New control (→ CR) |
-|---|---|---|---|
-| AP-01 | __ | | |
+Proposed by Claude Code on 2026-12-03; the owner reviews. "Target" is the risk value once the
+new control is in place (same matrix, section 9). New controls are named `CR-T1`… until each
+becomes an issue. Nothing is *shared*: there is no insurer or supplier to share it with, and
+the platforms are already trusted (A-7).
+
+| Risk | Treatment | Existing controls | New control (→ CR) | Target |
+|---|---|---|---|---|
+| **AP-01** (4) | **reduce** | agents run only on cloud runners (ADR-0026 D1); Builder tool allowlist (D6, stops casual misuse only); agents act only on text you pinned at `ready` (D5) | **CR-T1** run `bench_run.py` under a separate non-admin Windows user with its own token, as design note §13 step 2 planned (today it reads the token from *your* profile). **CR-T2** run host tests of an unmerged agent branch only in CI or in WSL2 with the Claude Code sandbox, never in your Windows session. **Owner action:** move `password.txt` into a password manager; put a passphrase on the signing key (AS-10) | 3 (feasibility → low) |
+| **AP-02** (4) | **reduce** | `Owner_approval` (stale approvals dismissed, last push approved); 5 required checks; protected paths cover key files, workflows, `.claude/`, linker scripts; Inspector reviews each PR | **CR-T3** add `docs/bench/` to protected paths, so evidence changes need your label. **CR-T4** a CI check that flags dangerous calls in a diff (eFuse and SFlash writes, key-store functions, `crypto_pubkey_dev.h` includes) and asks for the same label. **CR-T5** a size cap per Builder PR, so each review stays readable | 3 (feasibility → low) |
+| AP-03 (2) | retain | D5 label check and `ready` pinning in `cr_queue.py`; Reviewer app comments only; egress `block` (D7) | — | 2 |
+| AP-04 (1) | retain | Builder app has no Workflows permission (D2); protected-paths check; `security-check.yml` negative tests, 8 of 8 on 2026-11-14 | — | 1 |
+| AP-05 (3) | **reduce** | harden-runner and `claude-code-action` pinned to a commit; egress `block` | **CR-T6** pin `actions/checkout` and `actions/setup-python` in `ci.yml` and `release.yml` to a commit, with Dependabot proposing updates | 2 (feasibility → very low) |
+| AP-06 (2) | retain | `.claude/` changes need your label; hooks are never auto-installed | — | 2 |
+
+**Why AP-01 and AP-02 stay at 3, not lower.** The impact stays *severe* and one human stays the
+last gate. CR-T1…T5 make an attack harder, not impossible. The rest goes into section 8 as
+accepted residual risk.
+
+**Options considered for AP-01**
+
+| Option | For | Against |
+|---|---|---|
+| Separate Windows user for the bench (**CR-T1**, chosen) | keeps the probe and the Vector CAN driver on Windows | a second login to maintain; the key must be copied to that user |
+| Everything in WSL2 with the Claude Code sandbox | a real OS sandbox | the Vector CAN interface needs its Windows driver (design note §13) |
+| Never run agent code locally | simplest | does not work: after merge, `main` *is* agent code, and you build it |
+
+**Options considered for AP-02**
+
+| Option | For | Against |
+|---|---|---|
+| Diff checks + protected paths (**CR-T3, T4**, chosen) | cheap, uses the label gate you already have | a pattern list misses what it does not name |
+| A second human reviewer | the textbook fix | there is no second human on this project |
+| A second model review before yours | already half there (Inspector) | the same model family can share a blind spot; it adds trust, not a gate |
 
 ## 8. Cybersecurity goals and residual risk
 
