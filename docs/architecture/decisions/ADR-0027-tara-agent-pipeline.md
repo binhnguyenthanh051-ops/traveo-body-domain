@@ -20,7 +20,7 @@ reviewed yet is *proposed*. Rating scales are in section 9.
 | Damage scenarios + impact rating | 4 | Claude Code · owner reviews | filled, ratings proposed |
 | Threat scenarios (STRIDE) | 5 | Claude Code · owner reviews | filled, to review |
 | Attack paths + feasibility → risk value | 6 | Claude Code · owner reviews | filled, to review |
-| Risk treatment | 7 | Claude Code · owner reviews | filled, proposed (2026-12-03) |
+| Risk treatment | 7 | Claude Code · owner reviews | filled, reviewed by the owner (2026-12-03) |
 | Cybersecurity goals + residual risk | 8 | Claude Code · owner reviews | open |
 
 ---
@@ -194,23 +194,31 @@ Rated with today's controls. Proposed; the owner reviews.
 
 ## 7. Risk treatment
 
-Proposed by Claude Code on 2026-12-03; the owner reviews. "Target" is the risk value once the
+Proposed by Claude Code and reviewed by the owner on 2026-12-03. "Target" is the risk value once the
 new control is in place (same matrix, section 9). New controls are named `CR-T1`… until each
 becomes an issue. Nothing is *shared*: there is no insurer or supplier to share it with, and
 the platforms are already trusted (A-7).
 
 | Risk | Treatment | Existing controls | New control (→ CR) | Target |
 |---|---|---|---|---|
-| **AP-01** (4) | **reduce** | agents run only on cloud runners (ADR-0026 D1); Builder tool allowlist (D6, stops casual misuse only); agents act only on text you pinned at `ready` (D5) | **CR-T1** run `bench_run.py` under a separate non-admin Windows user with its own token, as design note §13 step 2 planned (today it reads the token from *your* profile). **CR-T2** run host tests of an unmerged agent branch only in CI or in WSL2 with the Claude Code sandbox, never in your Windows session. **Owner action:** move `password.txt` into a password manager; put a passphrase on the signing key (AS-10) | 3 (feasibility → low) |
-| **AP-02** (4) | **reduce** | `Owner_approval` (stale approvals dismissed, last push approved); 5 required checks; protected paths cover key files, workflows, `.claude/`, linker scripts; Inspector reviews each PR | **CR-T3** add `docs/bench/` to protected paths, so evidence changes need your label. **CR-T4** a CI check that flags dangerous calls in a diff (eFuse and SFlash writes, key-store functions, `crypto_pubkey_dev.h` includes) and asks for the same label. **CR-T5** a size cap per Builder PR, so each review stays readable | 3 (feasibility → low) |
+| **AP-01** (4) | **reduce** | agents run only on cloud runners (ADR-0026 D1); Builder tool allowlist (D6, stops casual misuse only); agents act only on text you pinned at `ready` (D5) | **CR-T1** run `bench_run.py` under a separate non-admin Windows user with its own token, as design note §13 step 2 planned (today it reads the token from *your* profile). **CR-T2** run host tests of an unmerged agent branch only in CI or in WSL2 with the Claude Code sandbox, never in your Windows session. **Owner actions (W49):** move `password.txt` into a password manager; put a passphrase on the signing key (AS-10) | 3 (feasibility → low) before merge; after merge, see below |
+| **AP-02** (4) | **reduce** | `Owner_approval` (stale approvals dismissed, last push approved); 5 required checks; protected paths cover key files, workflows, `.claude/`, linker scripts; Inspector reviews each PR | **CR-T3** add `docs/bench/` to protected paths, so evidence changes need your label. **CR-T4** a CI check that **warns** on dangerous calls in a diff (eFuse and SFlash writes, key-store functions, `crypto_pubkey_dev.h` includes): a warning, not a gate (owner) | 3 (feasibility → low) |
 | AP-03 (2) | retain | D5 label check and `ready` pinning in `cr_queue.py`; Reviewer app comments only; egress `block` (D7) | — | 2 |
 | AP-04 (1) | retain | Builder app has no Workflows permission (D2); protected-paths check; `security-check.yml` negative tests, 8 of 8 on 2026-11-14 | — | 1 |
-| AP-05 (3) | **reduce** | harden-runner and `claude-code-action` pinned to a commit; egress `block` | **CR-T6** pin `actions/checkout` and `actions/setup-python` in `ci.yml` and `release.yml` to a commit, with Dependabot proposing updates | 2 (feasibility → very low) |
+| AP-05 (3) | **reduce** | harden-runner and `claude-code-action` pinned to a commit; egress `block` | **CR-T5** pin `actions/checkout` and `actions/setup-python` in `ci.yml` and `release.yml` to a commit, with Dependabot proposing updates | 2 (feasibility → very low) |
 | AP-06 (2) | retain | `.claude/` changes need your label; hooks are never auto-installed | — | 2 |
 
 **Why AP-01 and AP-02 stay at 3, not lower.** The impact stays *severe* and one human stays the
-last gate. CR-T1…T5 make an attack harder, not impossible. The rest goes into section 8 as
+last gate. CR-T1…T4 make an attack harder, not impossible. The rest goes into section 8 as
 accepted residual risk.
+
+**AP-01 after merge depends on AP-02** (owner, 2026-12-03). CR-T1 protects the bench and CR-T2
+covers unmerged branches. Once a change is on `main`, you build it and run `make test` in your
+own session (the Stop hook does too), so the only control left is your review at merge.
+
+**Decided against (owner, 2026-12-03):** a size cap per Builder PR. It would push the Planner
+into splitting CRs for little gain; review fatigue is accepted in section 8 instead. CR-T4 warns
+rather than gates, so it stays cheap and doesn't add a second label.
 
 **Options considered for AP-01**
 
@@ -224,7 +232,7 @@ accepted residual risk.
 
 | Option | For | Against |
 |---|---|---|
-| Diff checks + protected paths (**CR-T3, T4**, chosen) | cheap, uses the label gate you already have | a pattern list misses what it does not name |
+| Diff checks + protected paths (**CR-T3, T4**, chosen) | cheap; T3 uses the label gate you already have, T4 only warns | a pattern list misses what it does not name; a warning can be clicked past |
 | A second human reviewer | the textbook fix | there is no second human on this project |
 | A second model review before yours | already half there (Inspector) | the same model family can share a blind spot; it adds trust, not a gate |
 
@@ -243,6 +251,11 @@ Goals become `REQ-SEC-*` rows with an "Observed by" cell (CLAUDE.md rule 7).
 - A release on an existing tag (Contents write allows it; the release check flags it).
 - Fork pull requests: the D8 check is unit-tested but not yet run live.
 - Physical and bus attacks on the bench, and the ECUs' own assets: the later TARA of the ECUs.
+- AP-01 and AP-02 at risk 3: a harmful change the owner approves still runs on the owner's PC
+  and still gets signed. One human reviewer is the last gate (section 7).
+- Review fatigue: no size cap per PR (owner, 2026-12-03).
+- Dangerous calls in a diff only warn (CR-T4); a call the pattern list does not name passes
+  without a warning.
 
 ## 9. Rating scales
 
