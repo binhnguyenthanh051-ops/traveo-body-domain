@@ -1,6 +1,6 @@
 # ADR-0027: TARA of the agent pipeline and its path to the ECUs
 
-**Status:** draft · 2026-11-24 · build step 12 of [the agent pipeline](../../design/agent-pipeline.md)
+**Status:** proposed · 2026-12-07 (draft 2026-11-24) · build step 12 of [the agent pipeline](../../design/agent-pipeline.md)
 (section 13, "threat model, written by me")
 
 **Summary.** A threat analysis and risk assessment (TARA) in the shape of ISO/SAE 21434
@@ -21,7 +21,7 @@ reviewed yet is *proposed*. Rating scales are in section 9.
 | Threat scenarios (STRIDE) | 5 | Claude Code · owner reviews | filled, to review |
 | Attack paths + feasibility → risk value | 6 | Claude Code · owner reviews | filled, ratings reviewed by the owner (2026-12-03) |
 | Risk treatment | 7 | Claude Code · owner reviews | filled, reviewed by the owner (2026-12-03) |
-| Cybersecurity goals + residual risk | 8 | Claude Code · owner reviews | open |
+| Cybersecurity goals + residual risk | 8 | Claude Code · owner reviews | filled, reviewed by the owner (2026-12-07) |
 
 ---
 
@@ -238,11 +238,58 @@ rather than gates, so it stays cheap and doesn't add a second label.
 
 ## 8. Cybersecurity goals and residual risk
 
-Goals become `REQ-SEC-*` rows with an "Observed by" cell (CLAUDE.md rule 7).
+Proposed by Claude Code and approved by the owner on 2026-12-07. Each risk that section 7
+**reduces** gets a goal. Each risk it **retains** gets a claim: why the risk is acceptable, and
+what must stay true for that.
 
-| Goal | From | REQ | Observed by |
+**Goals**
+
+| Goal | What must hold | From | Protects against |
 |---|---|---|---|
-| CG-01 | | REQ-SEC-__ | |
+| **CG-01** | Code the owner has not merged never runs where it can reach the owner's accounts or personal files. The signing key is left out: accepted risk, see below | AP-01 | DS-02 |
+| **CG-02** | No change to the keys, the bench evidence or the chips' irreversible settings is merged without being pointed out to the owner first | AP-02 | DS-03, DS-04, DS-06 |
+| **CG-03** | Third-party action code changes only through a commit the owner merged | AP-05 | DS-03, DS-07 |
+
+**Requirements**
+
+| ID | Requirement | Goal | Control | Observed by | Today |
+|---|---|---|---|---|---|
+| REQ-SEC-001 | The bench run shall run as a separate non-admin Windows user that cannot read the owner's profile | CG-01 | CR-T1 | structural — negative test as the bench user: reading the owner's `gh` login and SSH key is refused; reading its own token works (control) | not built |
+| REQ-SEC-002 | Host tests of an unmerged agent branch shall run only in CI or in the WSL2 sandbox | CG-01 | CR-T2 | n/a — a rule the owner follows; nothing enforces it | rule only |
+| REQ-SEC-003 | A pull request that changes a key file or `docs/bench/` shall fail until the owner adds `protected-change-approved` | CG-02 | CR-T3 | structural — `test_protected_paths`, and the red `protected-paths` check on such a pull request | key files yes, `docs/bench/` no |
+| REQ-SEC-004 | CI shall warn on a pull request whose diff adds a listed dangerous call (eFuse or SFlash write, key-store function, `crypto_pubkey_dev.h` include) | CG-02 | CR-T4 | structural — a host test with one bad diff per listed call and one clean diff (control) | not built |
+| REQ-SEC-005 | Every third-party action in every workflow shall be pinned to a full commit hash | CG-03 | CR-T5 | structural — a host test that reads every `uses:` line in `.github/workflows/` | all except `ci.yml` and `release.yml` |
+
+None of these is target behaviour, so no `LOG_EVT_*` can show it. The rows move to
+`docs/requirements/security.md` when this ADR is accepted, together with the CRs that build them.
+Before that, every unbuilt row would show up as a gap in the traceability report.
+
+**Claims for the retained risks**
+
+| Claim | Risk | Acceptable because | Must stay true, checked by |
+|---|---|---|---|
+| **CC-01** | AP-03 (2) | an agent acts only on text the owner pinned at `ready` | `test_cr_queue` (an app's `ready`, or an app's edit after `ready`, is skipped) |
+| **CC-02** | AP-04 (1) | the Builder app cannot push to `main`, tag, or change a workflow | `security-check.yml`, run by hand; last run 2026-11-14, 8 of 8 (`docs/bench/2026-11-14/security-check.md`) |
+| **CC-03** | AP-06 (2) | `.claude/` changes need the owner's label, and hooks are never installed automatically | `test_protected_paths` for the label; nothing checks the hooks |
+
+**Two gaps in section 7, found while writing the goals** (2026-12-07)
+
+1. **CR-T1 does not protect the signing key: risk accepted (owner, 2026-12-07).** `bench_run.py`
+   checks out the pull request's commit, copies `ec_p256_dev_private.pem` into that clone, then runs
+   the clone's own build scripts. So unmerged agent code runs next to the key, whichever Windows
+   user runs it.
+   - *Why it is acceptable here:* it is a development key (A-4) and signs only bench images.
+   - *What it means for the rating:* AP-01's target of 3 does not cover this path. Nothing lowers
+     it, so for the signing key (DS-04) it stays at **4**, rated as if in a vehicle (A-3).
+   - *Decide again if* the key ever signs an image for anything other than this bench.
+   - *Options not taken:* a bench-only key pair for CR runs (Node A would trust the bench key until
+     the owner's FBL is flashed again); signing outside the clone with the script from `main` (the
+     owner's key would still sign unmerged code).
+2. **A passphrase on the signing key breaks signing today.** `sign_image.py` loads the key with
+   `password=None`, so an encrypted key raises an error, and `zz_build_gateway_app.sh` fails with it.
+   The tool needs a passphrase prompt before the owner action in section 7 (AP-01) can be done. The
+   passphrase protects the stored file only, not a bench run, where it would be typed into the
+   pull request's own scripts.
 
 **Residual risks accepted** (seeded from section 1 and ADR-0026 §3):
 
@@ -256,6 +303,13 @@ Goals become `REQ-SEC-*` rows with an "Observed by" cell (CLAUDE.md rule 7).
 - Review fatigue: no size cap per PR (owner, 2026-12-03).
 - Dangerous calls in a diff only warn (CR-T4); a call the pattern list does not name passes
   without a warning.
+- REQ-SEC-002 is a habit, not a control: one `make test` on an unmerged branch in the owner's
+  Windows session breaks CG-01.
+- **The signing key during a bench run of an unmerged CR, risk 4** (owner, 2026-12-07): the CR's
+  build scripts can read it. Reasons above.
+- Until REQ-SEC-001 is built, such a run can also reach the owner's profile.
+- TS-04 also names misused App keys and releases, but AP-04 rates only a workflow change. The other
+  two have no risk value of their own.
 
 ## 9. Rating scales
 
@@ -322,6 +376,8 @@ why.*
 | TS | Threat scenario | 5 |
 | AP | Attack path | 6 |
 | CG | Cybersecurity goal | 8 |
+| CC | Cybersecurity claim: why a retained risk is acceptable | 8 |
+| CR-T | A new control from the risk treatment, until it becomes a CR | 7, 8 |
 | REQ-SEC | Security requirement | 8 |
 | D1, D2, … | A decision inside another ADR (e.g. ADR-0026 D5) | — |
 
