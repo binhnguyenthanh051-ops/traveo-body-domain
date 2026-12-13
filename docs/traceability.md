@@ -125,4 +125,4 @@ opportunistically (`docs/traceability-convention.md` §6).
 | ADR-0024 | Persistent freshness store — a two-slot record in work flash (M5B) | proposed | 6 | 10 |  |
 | ADR-0025 | Static stack analysis with stack_bound (W46) | proposed | 0 | 0 |  |
 | ADR-0026 | Agent runtime — GitHub Actions, two GitHub Apps, rules the platform enforces | accepted | 2 | 4 |  |
-| ADR-0027 | TARA of the agent pipeline and its path to the ECUs | proposed | 0 | 0 |  |
+| ADR-0027 | TARA of the agent pipeline and its path to the ECUs | accepted | 0 | 0 | no test tag |
