@@ -1,6 +1,6 @@
 # ADR-0027: TARA of the agent pipeline and its path to the ECUs
 
-**Status:** proposed · 2026-12-07 (draft 2026-11-24) · build step 12 of [the agent pipeline](../../design/agent-pipeline.md)
+**Status:** accepted · 2026-12-13 (proposed 2026-12-07, draft 2026-11-24) · build step 12 of [the agent pipeline](../../design/agent-pipeline.md)
 (section 13, "threat model, written by me")
 
 **Summary.** A threat analysis and risk assessment (TARA) in the shape of ISO/SAE 21434
@@ -18,7 +18,7 @@ reviewed yet is *proposed*. Rating scales are in section 9.
 | Item definition and operational environment | 1–2 | Claude Code | filled |
 | Asset identification | 3 | Claude Code | filled |
 | Damage scenarios + impact rating | 4 | Claude Code · owner reviews | filled, ratings reviewed by the owner (2026-12-03) |
-| Threat scenarios (STRIDE) | 5 | Claude Code · owner reviews | filled, to review |
+| Threat scenarios (STRIDE) | 5 | Claude Code · owner reviews | filled, reviewed by the owner (2026-12-13) |
 | Attack paths + feasibility → risk value | 6 | Claude Code · owner reviews | filled, ratings reviewed by the owner (2026-12-03) |
 | Risk treatment | 7 | Claude Code · owner reviews | filled, reviewed by the owner (2026-12-03) |
 | Cybersecurity goals + residual risk | 8 | Claude Code · owner reviews | filled, reviewed by the owner (2026-12-07) |
@@ -166,7 +166,7 @@ Not listed: SecOC key disclosure. The keys are development keys in a public repo
 
 ## 5. Threat scenarios (STRIDE)
 
-Six ways in. STRIDE letters: section 11.
+Six ways in. Proposed by Claude Code, accepted by the owner on 2026-12-13. STRIDE letters: section 11.
 
 | ID | Way in | Threat | STRIDE | Leads to |
 |---|---|---|---|---|
@@ -260,9 +260,10 @@ what must stay true for that.
 | REQ-SEC-004 | CI shall warn on a pull request whose diff adds a listed dangerous call (eFuse or SFlash write, key-store function, `crypto_pubkey_dev.h` include) | CG-02 | CR-T4 | structural — a host test with one bad diff per listed call and one clean diff (control) | not built |
 | REQ-SEC-005 | Every third-party action in every workflow shall be pinned to a full commit hash | CG-03 | CR-T5 | structural — a host test that reads every `uses:` line in `.github/workflows/` | all except `ci.yml` and `release.yml` |
 
-None of these is target behaviour, so no `LOG_EVT_*` can show it. The rows move to
-`docs/requirements/security.md` when this ADR is accepted, together with the CRs that build them.
-Before that, every unbuilt row would show up as a gap in the traceability report.
+None of these is target behaviour, so no `LOG_EVT_*` can show it. Each row moves to
+`docs/requirements/security.md` **with the CR that builds it**, not when this ADR is accepted
+(owner, 2026-12-13): an unbuilt row there would show up as a gap in the traceability report.
+Until then this table is the list of record.
 
 **Claims for the retained risks**
 
@@ -310,6 +311,9 @@ Before that, every unbuilt row would show up as a gap in the traceability report
 - Until REQ-SEC-001 is built, such a run can also reach the owner's profile.
 - TS-04 also names misused App keys and releases, but AP-04 rates only a workflow change. The other
   two have no risk value of their own.
+- **No independent review of this TARA** (owner, 2026-12-13). The planned Claude Chat review was
+  dropped to close the analysis on time. Every rating is Claude Code's proposal, reviewed by the
+  owner alone: one analyst and one reviewer, both close to the design.
 
 ## 9. Rating scales
 
