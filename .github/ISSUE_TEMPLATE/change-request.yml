@@ -1,8 +1,8 @@
 # Change request (CR) form: docs/design/agent-pipeline.md section 4.
 #
 # The field labels below are a contract. GitHub renders each one as a "### <label>"
-# heading in the issue body, and the pipeline reads the body by those headings. The
-# Planner writes its issues with the same headings. Rename a label only together with
+# heading in the issue body, and the pipeline reads the body by those headings. host_tools/cr_list.py
+# writes its issues with the same headings. Rename a label only together with
 # host_tools/tests/test_pipeline_setup.py.
 name: Change request
 description: One unit of work for the agent pipeline. Starts as draft; only the owner sets ready.

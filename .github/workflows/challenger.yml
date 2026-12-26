@@ -1,8 +1,8 @@
 name: challenger
 
 # The Challenger (docs/design/agent-pipeline.md sections 2-3, rows 18-20; ADR-0026). No trigger
-# of its own: the Dispatcher calls it when the owner adds `challenge` (design), or when the
-# Planner finishes a breakdown (breakdown check). Advice only: one comment, never an approval.
+# of its own: the Dispatcher calls it when the owner opens a pull request that changes an ADR, a
+# design note or a CR list, or adds `challenge`. Advice only: one comment, never an approval.
 #
 #   challenge  the agent: reads the diff or the drafts, writes one report (OAuth token only;
 #              read-only GitHub token; no Bash, no push)
@@ -11,11 +11,11 @@ on:
   workflow_call:
     inputs:
       issue:
-        description: "The PR or issue labelled challenge, or the issue the Planner broke down"
+        description: "The PR or issue to review"
         required: true
         type: number
       mode:
-        description: "challenge-design or challenge-breakdown"
+        description: "challenge-design"
         required: true
         type: string
     secrets:
@@ -85,18 +85,6 @@ jobs:
             else
               echo "## Issue #$NUMBER"
               gh issue view "$NUMBER" --repo "$GITHUB_REPOSITORY" --json title,body --jq '"Title: " + .title + "\n\n" + .body'
-            fi
-            if [ "$MODE" = "challenge-breakdown" ]; then
-              summary=$(gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --paginate \
-                --jq "[.[] | select(.user.login == \"$REVIEWER[bot]\") | .body] | last")
-              echo
-              echo "## The Planner's summary"
-              echo "$summary"
-              for n in $(printf '%s\n' "$summary" | grep -o -E '^### #[0-9]+' | grep -o -E '[0-9]+'); do
-                echo
-                echo "## Draft #$n"
-                gh issue view "$n" --repo "$GITHUB_REPOSITORY" --json title,body --jq '"Title: " + .title + "\n\n" + .body'
-              done
             fi
           } > "$RUNNER_TEMP/prompt.md"
           delim="EOF_$(openssl rand -hex 8)"

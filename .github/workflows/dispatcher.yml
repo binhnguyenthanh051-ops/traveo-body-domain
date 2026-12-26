@@ -5,11 +5,11 @@ name: dispatcher
 # labels, events and who acted (host_tools/dispatcher.py), never issue or comment text.
 #
 #   route   decide the next step, change labels       (GITHUB_TOKEN: issues and pull requests write)
+#   create-crs  one `ready` issue per CR, when the owner merged a CR list (cr_list.py)
+#   pick      take the next CR, one at a time, only on a green main (dispatcher.py next)
 #   builder   the Builder, when the route says build or rework  (builder.yml)
 #   inspector the Inspector, when the route says inspect          (inspector.yml)
-#   planner   the Planner, when the route says plan-*             (planner.yml)
 #   challenger-design     the Challenger on the owner's design pull request or `challenge` (challenger.yml)
-#   challenger-breakdown  the Challenger after a breakdown, once settle routed it; advice only
 #   settle    route the agent's result, change labels
 #   approval  ask the owner for a review, switch on auto-merge (approval.yml)
 #   report-failure  comment any agent failure on its pull request or issue (agent_failure.py)
@@ -82,15 +82,92 @@ jobs:
           PAUSED: ${{ vars.PIPELINE_PAUSED == 'true' && '--paused' || '' }}
         run: |
           python host_tools/dispatcher.py decide --event-name "$GITHUB_EVENT_NAME" \
-            --event-path "$GITHUB_EVENT_PATH" --owner "$OWNER" $PAUSED \
-            --planner-login "${{ vars.REVIEWER_APP_SLUG }}[bot]" > "$RUNNER_TEMP/decision.json"
+            --event-path "$GITHUB_EVENT_PATH" --owner "$OWNER" $PAUSED > "$RUNNER_TEMP/decision.json"
+          python host_tools/dispatch_apply.py "$RUNNER_TEMP/decision.json" >> "$GITHUB_OUTPUT"
+
+  create-crs:
+    # Row 22: the owner merged a pull request with a CR list. One issue per CR, `ready`
+    # (host_tools/cr_list.py). No concurrency group: this must never be dropped.
+    needs: route
+    if: needs.route.outputs.start == 'create-crs'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write    # the list files, and the comment on the pull request
+    steps:
+      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a  # v2.22.4
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+          disable-sudo-and-containers: true
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: '3.11'
+      - name: Create the CRs of the merged list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ needs.route.outputs.issue }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
+            --jq '.[] | select(.status != "removed") | .filename | select(test("^docs/crs/ADR-[0-9]{4}\\.toml$"))' > "$RUNNER_TEMP/lists.txt"
+          mapfile -t lists < "$RUNNER_TEMP/lists.txt"
+          python host_tools/cr_list.py publish --pr "$PR" "${lists[@]}"
+
+  pick:
+    # Rows 1, 12, 22 and 23: take the next CR, if none is running and main is green. The only job
+    # that picks, and it runs alone, so two events cannot take the same CR. GitHub may cancel a
+    # waiting pick when a newer one arrives; the newer one picks instead.
+    needs: [route, create-crs]
+    if: always() && (needs.route.outputs.start == 'next-cr' || needs.create-crs.result == 'success')
+    concurrency:
+      group: cr-pick
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read           # the last host CI run on main
+      contents: read
+      issues: write
+    outputs:
+      issue: ${{ steps.pick.outputs.issue }}
+      start: ${{ steps.pick.outputs.start }}
+      line: ${{ steps.pick.outputs.line }}
+    steps:
+      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a  # v2.22.4
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+          disable-sudo-and-containers: true
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: '3.11'
+      - name: Take the next CR
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          PAUSED: ${{ vars.PIPELINE_PAUSED == 'true' && '--paused' || '' }}
+        run: |
+          python host_tools/dispatcher.py next --owner "$OWNER" $PAUSED > "$RUNNER_TEMP/decision.json"
           python host_tools/dispatch_apply.py "$RUNNER_TEMP/decision.json" >> "$GITHUB_OUTPUT"
 
   builder:
-    needs: route
-    if: needs.route.outputs.start == 'build' || needs.route.outputs.start == 'rework'
+    needs: [route, pick]
+    if: always() && (needs.pick.outputs.start == 'build' || needs.route.outputs.start == 'rework')
     concurrency:
-      group: builder-${{ needs.route.outputs.issue }}
+      group: builder-${{ needs.pick.outputs.issue || needs.route.outputs.issue }}
       cancel-in-progress: false
     permissions:
       contents: read
@@ -98,8 +175,8 @@ jobs:
       pull-requests: read
     uses: ./.github/workflows/builder.yml
     with:
-      issue: ${{ fromJSON(needs.route.outputs.issue) }}
-      mode: ${{ needs.route.outputs.start }}
+      issue: ${{ fromJSON(needs.pick.outputs.issue || needs.route.outputs.issue) }}
+      mode: ${{ needs.pick.outputs.start == 'build' && 'build' || 'rework' }}
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       BUILDER_APP_PRIVATE_KEY: ${{ secrets.BUILDER_APP_PRIVATE_KEY }}
@@ -121,26 +198,9 @@ jobs:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       REVIEWER_APP_PRIVATE_KEY: ${{ secrets.REVIEWER_APP_PRIVATE_KEY }}
 
-  planner:
-    needs: route
-    if: needs.route.outputs.start == 'plan-breakdown' || needs.route.outputs.start == 'plan-bug'
-    concurrency:
-      group: planner-${{ needs.route.outputs.issue }}
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      issues: read
-    uses: ./.github/workflows/planner.yml
-    with:
-      issue: ${{ fromJSON(needs.route.outputs.issue) }}
-      mode: ${{ needs.route.outputs.start }}
-    secrets:
-      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-      REVIEWER_APP_PRIVATE_KEY: ${{ secrets.REVIEWER_APP_PRIVATE_KEY }}
-
   settle:
-    needs: [route, builder, inspector, planner]
-    if: always() && (needs.builder.result != 'skipped' || needs.inspector.result != 'skipped' || needs.planner.result != 'skipped')
+    needs: [route, pick, builder, inspector]
+    if: always() && (needs.builder.result != 'skipped' || needs.inspector.result != 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -168,13 +228,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           OWNER: ${{ github.repository_owner }}
-          ISSUE: ${{ needs.route.outputs.issue }}
-          AGENT: ${{ needs.builder.result != 'skipped' && 'builder' || (needs.inspector.result != 'skipped' && 'inspector' || 'planner') }}
-          RESULT: ${{ needs.builder.result != 'skipped' && (needs.builder.outputs.result || 'failed') || (needs.inspector.result != 'skipped' && (needs.inspector.outputs.verdict || 'failed') || (needs.planner.outputs.result || 'failed')) }}
+          ISSUE: ${{ needs.pick.outputs.issue || needs.route.outputs.issue }}
+          AGENT: ${{ needs.builder.result != 'skipped' && 'builder' || 'inspector' }}
+          RESULT: ${{ needs.builder.result != 'skipped' && (needs.builder.outputs.result || 'failed') || (needs.inspector.outputs.verdict || 'failed') }}
           PAUSED: ${{ vars.PIPELINE_PAUSED == 'true' && '--paused' || '' }}
         run: |
           python host_tools/dispatcher.py settle --issue "$ISSUE" "--$AGENT" "$RESULT" \
-            --mode "${{ needs.route.outputs.start }}" --owner "$OWNER" $PAUSED > "$RUNNER_TEMP/decision.json"
+            --owner "$OWNER" $PAUSED > "$RUNNER_TEMP/decision.json"
           python host_tools/dispatch_apply.py "$RUNNER_TEMP/decision.json" >> "$GITHUB_OUTPUT"
 
   challenger-design:
@@ -193,25 +253,6 @@ jobs:
     with:
       issue: ${{ fromJSON(needs.route.outputs.issue) }}
       mode: challenge-design
-    secrets:
-      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-      REVIEWER_APP_PRIVATE_KEY: ${{ secrets.REVIEWER_APP_PRIVATE_KEY }}
-
-  challenger-breakdown:
-    # Row 19: a finished breakdown, once settle has routed the Planner's result. Advice only.
-    needs: [route, settle]
-    if: always() && needs.settle.outputs.start == 'challenge-breakdown'
-    concurrency:
-      group: challenger-${{ needs.route.outputs.issue }}
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      issues: read
-      pull-requests: read
-    uses: ./.github/workflows/challenger.yml
-    with:
-      issue: ${{ fromJSON(needs.route.outputs.issue) }}
-      mode: challenge-breakdown
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       REVIEWER_APP_PRIVATE_KEY: ${{ secrets.REVIEWER_APP_PRIVATE_KEY }}
@@ -289,7 +330,7 @@ jobs:
   report-failure:
     # F-023: a failure used to leave only a line on the status issue. toJSON(needs) holds every
     # job's result and outputs; the quoted words match a whole value, never part of a line.
-    needs: [route, builder, inspector, planner, settle, challenger-design, challenger-breakdown, builder-rework, settle-rework, approval]
+    needs: [route, create-crs, pick, builder, inspector, settle, challenger-design, builder-rework, settle-rework, approval]
     if: always() && (contains(toJSON(needs), '"failure"') || contains(toJSON(needs), '"cancelled"') || contains(toJSON(needs), '"failed"'))
     runs-on: ubuntu-latest
     permissions:
@@ -321,7 +362,7 @@ jobs:
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
   status:
-    needs: [route, builder, inspector, planner, settle, challenger-design, challenger-breakdown, builder-rework, settle-rework, approval]
+    needs: [route, create-crs, pick, builder, inspector, settle, challenger-design, builder-rework, settle-rework, approval]
     if: always() && needs.route.result != 'skipped'
     runs-on: ubuntu-latest
     permissions:
@@ -337,13 +378,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ROUTE: ${{ needs.route.outputs.line || format('route job {0}', needs.route.result) }}
+          PICK: ${{ needs.pick.outputs.line }}
           SETTLE: ${{ needs.settle.outputs.line }}
           REWORK: ${{ needs.settle-rework.outputs.line }}
-          CHALLENGER: ${{ needs.challenger-design.result != 'skipped' && (needs.challenger-design.outputs.result || 'failed') || (needs.challenger-breakdown.result != 'skipped' && (needs.challenger-breakdown.outputs.result || 'failed') || '') }}
+          CHALLENGER: ${{ needs.challenger-design.result != 'skipped' && (needs.challenger-design.outputs.result || 'failed') || '' }}
         run: |
           when=$(date -u +%Y-%m-%dT%H:%MZ)
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           line="$ROUTE"
+          if [ -n "$PICK" ]; then line="$line; next CR: $PICK"; fi
           if [ -n "$SETTLE" ]; then line="$line; then $SETTLE"; fi
           if [ -n "$REWORK" ]; then line="$line; then $REWORK"; fi
           # Row 20: the Challenger's result changes no label; it is only reported.

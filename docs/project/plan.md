@@ -121,7 +121,7 @@ Outline to the checkpoint. Only the coming week is planned per day (rule 2).
 | **W51–W52** | Dec 14–27 | On hold, direction agreed | Phase 2 direction ✓ |
 | **W53** | Dec 28–Jan 3 | Phase 2 plan on `main` · NVM requirements | **Plan + requirements** |
 | **W01** | Jan 4–10 | ADR-0028 (NVM, step 1a) + Challenger | **ADR-0028 accepted** |
-| **W02** | Jan 11–17 | Hidden exam · Planner · first tiny CR | **First NVM CR merged** |
+| **W02** | Jan 11–17 | Hidden exam · merge the ADR with its CR list · first tiny CR | **First NVM CR merged** |
 | **W03** | Jan 18–24 | Builder and Inspector on the rest of 1a · run the exam | **1a scored on the host** |
 | **W04** | Jan 25–31 | Post · **checkpoint Sun 31** | **1a post published** |
 

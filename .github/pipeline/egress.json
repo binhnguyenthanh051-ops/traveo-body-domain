@@ -16,6 +16,8 @@
   },
   "jobs": {
     "dispatcher.yml route": ["github.com:443", "api.github.com:443"],
+    "dispatcher.yml create-crs": ["github.com:443", "api.github.com:443"],
+    "dispatcher.yml pick": ["github.com:443", "api.github.com:443"],
     "dispatcher.yml settle": ["github.com:443", "api.github.com:443"],
     "dispatcher.yml report-failure": ["github.com:443", "api.github.com:443"],
     "dispatcher.yml status": ["api.github.com:443"],
@@ -35,12 +37,6 @@
       "pypi.org:443", "files.pythonhosted.org:443"
     ],
     "inspector.yml post": ["api.github.com:443"],
-    "planner.yml plan": [
-      "github.com:443", "api.github.com:443",
-      "api.anthropic.com:443", "claude.ai:443", "downloads.claude.ai:443",
-      "registry.npmjs.org:443", "release-assets.githubusercontent.com:443"
-    ],
-    "planner.yml publish": ["github.com:443", "api.github.com:443"],
     "challenger.yml challenge": [
       "github.com:443", "api.github.com:443",
       "api.anthropic.com:443", "claude.ai:443", "downloads.claude.ai:443",

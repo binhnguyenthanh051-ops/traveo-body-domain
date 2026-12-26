@@ -4,7 +4,8 @@
     python host_tools/test_first.py --repo . --base <sha> --head <ref> -- <test command...>
 
 Checks three facts about the commits base..head, and prints them as JSON:
-  tests_only_first_commit  the first commit changes test files only (a path under a tests/ folder)
+  tests_only_first_commit  the first commit changes test files only (a path under a tests/ folder,
+                           or the root Makefile, which only builds the host tests)
   first_commit_fails       the test command fails at the first commit
   head_passes              the test command passes at the head
   holds                    all three
@@ -15,13 +16,15 @@ codes, not from an agent.
 import argparse
 import json
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
 
 
 def is_test_path(path):
-    return "tests" in pathlib.PurePosixPath(path.replace("\\", "/")).parts[:-1]
+    # The root Makefile only builds the host tests, and a new C test needs its line there.
+    return path == "Makefile" or "tests" in pathlib.PurePosixPath(path.replace("\\", "/")).parts[:-1]
 
 
 def _git(repo, *args):
@@ -33,6 +36,13 @@ def _passes(repo, commit, command):
     with tempfile.TemporaryDirectory() as tmp:
         tree = pathlib.Path(tmp) / "tree"
         _git(repo, "worktree", "add", "--quiet", "--detach", str(tree), commit)
+        for line in _git(repo, "ls-tree", "-r", commit).splitlines():
+            # A fresh worktree has empty submodule folders, and `make test` needs vendor/unity.
+            if line.startswith("160000 "):
+                sub = line.split("\t", 1)[1]
+                if (pathlib.Path(repo) / sub).is_dir():
+                    shutil.copytree(pathlib.Path(repo) / sub, tree / sub, dirs_exist_ok=True,
+                                    ignore=shutil.ignore_patterns(".git"))
         try:
             return subprocess.run(command, cwd=tree, capture_output=True).returncode == 0
         finally:

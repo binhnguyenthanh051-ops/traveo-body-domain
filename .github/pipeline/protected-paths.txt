@@ -11,6 +11,9 @@ docs/design/
 docs/architecture/overview.md
 docs/architecture/decisions/
 
+# The CR lists the owner approves by merging
+docs/crs/
+
 # CI workflows
 .github/workflows/
 
@@ -43,7 +46,7 @@ host_tools/cr_queue.py
 host_tools/dispatcher.py
 host_tools/dispatch_apply.py
 host_tools/test_first.py
-host_tools/planner_publish.py
+host_tools/cr_list.py
 host_tools/bench_check.py
 host_tools/bench_run.py
 host_tools/bench_gate.py

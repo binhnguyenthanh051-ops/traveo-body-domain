@@ -8,7 +8,8 @@ For every closed issue labelled `done`, it prints:
 - rework rounds: the highest `round:N` label the CR ever had, or how many times `rework`
   was added if that is higher (a CR walked through by hand has no round label);
 - ready to merge: from the owner's first `ready` to the merge, so the time spent waiting for
-  the owner as referee counts;
+  the owner as referee counts. A CR created from a CR list (ADR-0026 D12) starts when the Builder
+  first takes it: the whole list gets `ready` at once, and the queue is not the CR's time;
 - referee calls: how many times `waiting-for-me` was added.
 
 All three come from the label events in the issue timeline, never from issue or comment
@@ -40,6 +41,8 @@ def numbers(events, owner, merged_at=None):
     rounds = [int(m.group(1)) for name, _, _ in added if (m := ROUND.fullmatch(name))]
     reworks = sum(1 for name, _, _ in added if name == "rework")
     ready = next((when for name, who, when in added if name == "ready" and who == owner), None)
+    if ready is None and any(name == "ready" and who == "github-actions[bot]" for name, who, _ in added):
+        ready = next((when for name, _, when in added if name == "building"), None)
     if merged_at is None:
         closed = [e["created_at"] for e in events if e.get("event") == "closed"]
         merged_at = closed[-1] if closed else None

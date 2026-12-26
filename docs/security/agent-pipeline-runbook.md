@@ -15,7 +15,7 @@ delete the old one.
 |---|---|---|---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | repo secret | the agent step of each agent job | `claude setup-token` on your PC → `gh secret set CLAUDE_CODE_OAUTH_TOKEN` (paste) → note the expiry date it shows | in your Claude account settings (exact place not verified yet); a new token does not end the old one by itself |
 | `BUILDER_APP_PRIVATE_KEY` | repo secret | `builder.yml` `publish` only | github.com/settings/apps/builder-github-app → Private keys → Generate → `gh secret set BUILDER_APP_PRIVATE_KEY < key.pem` → delete the `.pem` | same page: delete the old key (tokens already minted live at most 1 hour) |
-| `REVIEWER_APP_PRIVATE_KEY` | repo secret | the `post`/`publish` jobs of Inspector, Planner, Challenger | github.com/settings/apps/reviewer-github-app → as above, secret `REVIEWER_APP_PRIVATE_KEY` | as above |
+| `REVIEWER_APP_PRIVATE_KEY` | repo secret | the `post`/`publish` jobs of Inspector, Challenger | github.com/settings/apps/reviewer-github-app → as above, secret `REVIEWER_APP_PRIVATE_KEY` | as above |
 | `RELEASE_DEPLOY_KEY` | `release` environment secret (not created yet) | `release.yml`, after your approval | `ssh-keygen -t ed25519 -f release_key -N ""` → repo Settings → Deploy keys → add `release_key.pub` with write → `gh secret set RELEASE_DEPLOY_KEY --env release < release_key` → delete both files | repo Settings → Deploy keys → delete |
 | bench token (`traveo-bench`) | `%USERPROFILE%\.config\traveo-bench\token` on your PC | `bench_run.py`, as `GH_TOKEN` | github.com/settings/personal-access-tokens → `traveo-bench` → Regenerate → overwrite the file, strip whitespace (`docs/hardware/kits.md`) | same page → Delete |
 
@@ -56,7 +56,7 @@ activity** in it. Then the 01:00 tick stops, and so do its status lines on #42.
   Re-check the current terms if the plan changes.
 - **Rate limit:** the agent jobs and your own Claude sessions share one plan limit (observed
   2026-11-14: weekly at 97 % after a week of building the pipeline). What bounds the agents:
-  `--max-turns` 80 (Builder), 60 (Inspector), 40 (Planner, Challenger); one CR per tick;
+  `--max-turns` 80 (Builder), 60 (Inspector), 40 (Challenger); one CR at a time;
   no `ready` CR means no agent run. Near the limit: don't set `ready`, or pause.
 - **When the limit is hit:** the agent job fails, and the Dispatcher routes it to
   `waiting-for-me` (rows 10, 10b, 17), so it shows as a referee call, never as silence. A
@@ -74,6 +74,7 @@ ADR-0026 says merges, tags, workflow changes and labels are "impossible, not onl
 | No pull request can post its own approval | jobs that can write run code from the default branch only | `test_approval_workflows.py`, every workflow |
 | Only I (and the release key) tag | ruleset `Tags_owner_only` | same dry run; negative test: `security-check.yml`, the Builder app creates a tag → refused; the deploy key creates and deletes one → allowed |
 | No agent changes a workflow | the Builder app has no Workflows permission | the app's permission page; `publish` reports `blocked` for one (`test_approval_workflows.py`); negative test: `security-check.yml`, the Builder app pushes a workflow change → refused |
+| Only what I merged or marked is built | an issue from a CR list must equal the file on `main`; an issue I wrote needs my `ready` (`cr_queue.py`, `cr_list.py`) | `test_cr_list.py` (edited title, text, level), `test_next_cr.py` |
 | Only my labels route | the Dispatcher reads who acted; `cr_queue.py` reads who set `ready` last | `test_dispatcher.py` (someone else's label), `test_cr_queue.py`; live: the status line names the actor it ignored |
 | No egress except the list | harden-runner `block`, `.github/pipeline/egress.json` | `test_egress.py`; each run's StepSecurity insights ("Blocked"); live 2026-11-14: `motd.ubuntu.com` refused in the Builder job; negative test: `security-check.yml`, example.com → refused |
 | The OAuth token is not visible to code the agents run | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` on every agent job (the action's best-effort scrub) | `test_egress.py` (the setting); `test_agent_env.py` fails inside a Builder or Inspector run if the token leaks to pytest |

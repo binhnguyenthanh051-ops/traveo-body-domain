@@ -81,7 +81,7 @@ jobs:
           echo "pr=$pr" >> "$GITHUB_OUTPUT"
           base=$(git merge-base origin/main "origin/cr/$ISSUE")
           python host_tools/test_first.py --repo . --base "$base" --head "origin/cr/$ISSUE" -- \
-            python -m pytest host_tools -q > "$RUNNER_TEMP/evidence.json"
+            bash -c "make test && python -m pytest host_tools -q" > "$RUNNER_TEMP/evidence.json"
           {
             python -c 'import sys; t=open(sys.argv[1], encoding="utf-8").read(); print(t.split("---", 2)[2].strip())' .claude/agents/inspector.md
             echo
@@ -89,7 +89,7 @@ jobs:
             echo
             gh issue view "$ISSUE" --repo "$GITHUB_REPOSITORY" --json title,body --jq '"Title: " + .title + "\n\n" + .body'
             echo
-            echo "## Scripted evidence: tests before code (python -m pytest host_tools -q)"
+            echo "## Scripted evidence: tests before code (make test, then python -m pytest host_tools -q)"
             echo
             cat "$RUNNER_TEMP/evidence.json"
             echo

@@ -1,8 +1,8 @@
 {
   "_comment": "Labels and milestones of the agent pipeline (docs/design/agent-pipeline.md, sections 4 and 7). Applied by host_tools/pipeline_setup.py. The order of the state labels is the order of the board columns.",
   "labels": [
-    { "name": "draft",          "kind": "state", "color": "c5def5", "description": "Written by the Planner, waiting for the owner's approval (gate 1b)" },
-    { "name": "ready",          "kind": "state", "color": "0e8a16", "description": "Approved by the owner, waiting for the Builder" },
+    { "name": "draft",          "kind": "state", "color": "c5def5", "description": "Not approved yet; only the owner sets ready" },
+    { "name": "ready",          "kind": "state", "color": "0e8a16", "description": "Approved: by the owner's label, or by the merged CR list; the Builder takes the oldest first" },
     { "name": "building",       "kind": "state", "color": "fbca04", "description": "Builder is implementing; host tests run on each push" },
     { "name": "review",         "kind": "state", "color": "5319e7", "description": "Inspector is reviewing" },
     { "name": "rework",         "kind": "state", "color": "d93f0b", "description": "Builder is fixing findings or a failed test" },
@@ -21,10 +21,6 @@
     { "name": "round:2", "kind": "control", "color": "fef2c0", "description": "Rework round 2 of 2 (set by the Dispatcher only)" },
     { "name": "round:3", "kind": "control", "color": "fef2c0", "description": "The referee round after the owner's answer; a failure sends the CR to draft" },
 
-    { "name": "plan:breakdown", "kind": "control", "color": "d4c5f9", "description": "Owner only (gate 1a): the Planner breaks this issue's approved ADR down into draft CRs" },
-    { "name": "plan:bug",       "kind": "control", "color": "d4c5f9", "description": "Owner only: the Planner writes a draft bug report from this issue's description" },
-    { "name": "planning",       "kind": "control", "color": "c2e0c6", "description": "The Planner is writing (set by the Dispatcher only)" },
-    { "name": "planned",        "kind": "control", "color": "0e8a16", "description": "The Planner's drafts are listed on this issue: the owner reviews them (gate 1b)" },
     { "name": "challenge",      "kind": "control", "color": "f9d0c4", "description": "Owner only: the Challenger reviews this PR's or issue's ADR or design note (advice only)" }
   ],
   "repository": { "allow_auto_merge": true },
@@ -45,7 +41,7 @@
       "rules": [
         { "type": "pull_request", "parameters": {
             "required_approving_review_count": 0,
-            "dismiss_stale_reviews_on_push": false,
+            "dismiss_stale_reviews_on_push": true,
             "require_code_owner_review": false,
             "require_last_push_approval": false,
             "required_review_thread_resolution": false } }
@@ -75,6 +71,7 @@
     { "name": "release", "reviewers": ["{owner}"], "branches": ["main"] }
   ],
   "milestones": [
+    { "title": "Phase 2 step 1a", "due_on": "2027-01-31", "description": "The first NVM block (docs/project/phase-2.md). CRs come from docs/crs/ADR-0028.toml." },
     { "title": "Pipeline", "due_on": "2026-11-15", "description": "Build steps of the agent pipeline (docs/design/agent-pipeline.md, section 9). A bucket for CRs, not a tagged release." },
     { "title": "M6",       "due_on": null,         "description": "Resilience + capstone (docs/roadmap.md). Scope is set by its ADR at gate 1a." }
   ]

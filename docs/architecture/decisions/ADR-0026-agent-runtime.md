@@ -1,6 +1,6 @@
 # ADR-0026: Agent runtime — GitHub Actions, two GitHub Apps, rules the platform enforces
 
-**Status:** accepted · 2026-11-14 (proposed 2026-11-13) · **amendment D9–D13 accepted 2026-12-26** (D9–D11 built in PR 2, D12–D13 follow in PR 3) · build step 4 of [the agent pipeline](../../design/agent-pipeline.md)
+**Status:** accepted · 2026-11-14 (proposed 2026-11-13) · **amendment D9–D13 accepted 2026-12-26** (D9–D11 built in #83, D12–D13 in PR 3) · build step 4 of [the agent pipeline](../../design/agent-pipeline.md)
 
 **Summary.** The pipeline's agents run as GitHub Actions jobs with `claude-code-action`, and
 act on GitHub as two GitHub Apps of their own, never as the owner. That separate identity is
@@ -29,7 +29,7 @@ agent's workflow as a job.
 | App | Permissions | Used by |
 |---|---|---|
 | Builder | Contents RW, Issues RW, Pull requests RW, Metadata R. **No Workflows** | the `publish` job of `builder.yml` |
-| Reviewer | Issues RW, Pull requests RW, Contents R, Metadata R | Inspector, Planner, Challenger (steps 5–7). Posts **comments only, never an approval**: an app approval would satisfy `Owner_approval`, and the Builder app could then merge |
+| Reviewer | Issues RW, Pull requests RW, Contents R, Metadata R | Inspector, Challenger (and the Planner until D12). Posts **comments only, never an approval**: an app approval would satisfy `Owner_approval`, and the Builder app could then merge |
 
 Without the Workflows permission, GitHub refuses any app push that changes
 `.github/workflows/`. Tokens are minted per job by `actions/create-github-app-token`, scoped
@@ -130,9 +130,12 @@ A small workflow computes one commit status, `owner-approval`, on the head commi
   request's own script with `statuses: write`, so an agent's pull request could have posted a green
   `owner-approval` for itself (F-024). `test_approval_workflows.py` now checks every workflow for this.
 
-**`Owner_approval` (D4) drops to 0 required approvals.** GitHub's rule counts any approval, also an
-app's, and it cannot be met on the owner's own pull request, which is why each of those needs a bypass
-today. The new status replaces it. The rule "comments only, never an approval" for the Reviewer app
+**`Owner_approval` (D4) drops to 0 required approvals.** GitHub's rule cannot be met on the
+owner's own pull request, which is why each of those needed a bypass, and it does not say whose approval
+counts. *(Corrected 2026-12-26: this text said the rule counts an app's approval. In the live check it did
+not count the Reviewer app's, which has no write access to the code. The Builder app, which has it, was not
+tried.)* Dismissing old approvals on a push stays on: in the live check it was what cancelled the owner's
+review, before our own comparison with the head commit had to. The new status replaces it. The rule "comments only, never an approval" for the Reviewer app
 stays, as a second layer.
 
 ### D10. Agent pull requests merge themselves after the approval
@@ -174,9 +177,11 @@ rework push switches it off again.
 
 ### D13. No waiting
 
-- `ready` starts the Builder at once if no CR is running. *Running* is every state from `building` to
+- `ready` starts the Builder at once if no CR is running and `main` is green. *Running* is every state from `building` to
   `awaiting-merge`, and `waiting-for-me`: the next CR often builds on the stuck one.
 - A merged CR starts the next one, once host CI on `main` is green.
+- The "ready to merge" time of a CR from a list starts when the Builder first takes it: the whole list gets
+  `ready` at once, and the queue is not the CR's time (`cr_numbers.py`).
 - The pick runs in one queue, so two events cannot take the same CR. The nightly tick stays as a safety
   net.
 
@@ -227,7 +232,15 @@ that is `waiting-for-me` (row 11).
   Row 22 creates CRs only after a merge by the owner, and any other merge is commented.
 - **One gate less at the breakdown:** the owner approves the design and the list in one merge.
 
-### To verify live, before the status becomes required
+### Verified live, 2026-12-26
+
+V1, V2 and V3 passed on test pull requests #84 and #85, and the settings were applied after them. #85 then
+merged by itself 25 seconds after the owner's approval, and its merge started host CI and the Dispatcher
+(V6). **Still open:** V4, V5, and the Builder app switching on auto-merge (`approval.yml`), which needs the
+first real CR; on #85 it was switched on by hand.
+
+### The checks
+
 
 | # | Check | Expected |
 |---|---|---|
@@ -236,7 +249,7 @@ that is `waiting-for-me` (row 11).
 | V3 | a push after the approval | pending again |
 | V4 | the Builder app pushes to a branch of the owner's | pending |
 | V5 | the owner's own docs pull request | green, one click on Merge, no bypass |
-| V6 | the merge of V2 | starts the Dispatcher (row 13) |
+| V6 | the merge of V2 | starts the Dispatcher |
 
 V1 and V3 are in `security-check.yml` (job `app-approval-refused`); V4 is a unit test, and is tried live
 once. The status is made required, and the other settings of D9 and D10 are applied, only after V1 to V3
