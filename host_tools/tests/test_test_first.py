@@ -19,6 +19,8 @@ import test_first  # noqa: E402
     ("shared/log/tests/test_log.c", True),
     ("shared/log/tests/log_port_fake.c", True),
     ("tests/conftest.py", True),
+    ("Makefile", True),                            # the host test build: a new C test needs it
+    ("node_a_gateway/app/Makefile", False),
     ("host_tools/test_first.py", False),           # a tool, not a test
     ("shared/log/src/log.c", False),
     ("docs/requirements/logging.md", False),
@@ -99,3 +101,16 @@ def test_main_prints_json_and_exits_0_even_when_it_does_not_hold(repo, capsys):
                           sys.executable, "-c", "pass"])
     assert rc == 0
     assert json.loads(capsys.readouterr().out)["holds"] is False
+
+
+def test_submodules_are_there_when_a_commit_is_tested(repo):
+    # `make test` needs vendor/unity, and a fresh worktree has empty submodule folders.
+    r, _ = repo
+    sha = git(r, "rev-parse", "HEAD")
+    (r / "vendor" / "unity").mkdir(parents=True)
+    (r / "vendor" / "unity" / "unity.c").write_text("x", encoding="utf-8")
+    git(r, "update-index", "--add", "--cacheinfo", f"160000,{sha},vendor/unity")
+    git(r, "commit", "-q", "-m", "submodule")
+    check = [sys.executable, "-c",
+             "import pathlib, sys; sys.exit(0 if pathlib.Path('vendor/unity/unity.c').exists() else 1)"]
+    assert test_first._passes(r, "HEAD", check)

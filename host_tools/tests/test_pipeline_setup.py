@@ -86,9 +86,10 @@ def test_level_and_round_labels_are_defined_for_the_dispatcher():
             "round:1", "round:2", "round:3"} <= control
 
 
-def test_planner_labels_are_defined():
+def test_the_planner_labels_are_gone():
+    # ADR-0026 D12: the CR list replaces the breakdown.
     names = {l["name"] for l in real_config()["labels"]}
-    assert {"plan:breakdown", "plan:bug", "planning", "planned"} <= names
+    assert not {"plan:breakdown", "plan:bug", "planning", "planned"} & names
 
 
 def test_challenger_label_is_defined():

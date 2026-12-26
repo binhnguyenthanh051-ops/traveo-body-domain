@@ -28,17 +28,6 @@ def labels_after(labels, d):
 
 # --- row 1-2: the nightly tick and the manual button -------------------------------------
 
-def test_row1_tick_takes_the_picked_cr_to_building_and_starts_the_builder():
-    d = route({"kind": "tick", "issue": 43}, ["bug", "ready", "level:host"])
-    assert labels_after(["bug", "ready", "level:host"], d) == {"bug", "building", "level:host"}
-    assert (d.issue, d.start) == (43, "build")
-
-
-def test_row2_tick_with_nothing_ready_starts_nothing():
-    d = route({"kind": "tick", "issue": None})
-    assert (d.start, d.add, d.remove) == (None, [], [])
-    assert "no ready CR" in d.line
-
 
 # --- row 3-4: host CI finished on cr/<n> ------------------------------------------------
 
@@ -137,10 +126,9 @@ def test_row11_owner_rework_on_waiting_gives_one_more_round():
     assert d.start == "rework"
 
 
-@pytest.mark.parametrize("label", ["ready", "draft"])
-def test_row12_owner_ready_or_draft_starts_nothing(label):
-    d = route({"kind": "label", "issue": 43, "label": label, "actor": OWNER}, [label])
-    assert d.start is None and d.add == [] and d.remove == []
+def test_row12_owner_draft_starts_nothing():
+    d = route({"kind": "label", "issue": 43, "label": "draft", "actor": OWNER}, ["draft"])
+    assert (d.start, d.add, d.remove) == (None, [], [])
 
 
 # --- row 13: merged ---------------------------------------------------------------------
@@ -280,56 +268,7 @@ def test_facts_schedule_and_button_are_ticks(name):
     assert dispatcher.facts(name, {}) == {"kind": "tick"}
 
 
-# --- rows 14-17: the Planner (build step 6) ---------------------------------------------
-
-def test_row14_owner_plan_breakdown_starts_a_breakdown():
-    d = route({"kind": "label", "issue": 50, "label": "plan:breakdown", "actor": OWNER},
-              ["plan:breakdown"])
-    assert labels_after(["plan:breakdown"], d) == {"planning"}
-    assert (d.issue, d.start) == (50, "plan-breakdown")
-
-
-def test_row15_owner_plan_bug_starts_a_bug_report():
-    d = route({"kind": "label", "issue": 51, "label": "plan:bug", "actor": OWNER}, ["plan:bug"])
-    assert labels_after(["plan:bug"], d) == {"planning"}
-    assert d.start == "plan-bug"
-
-
-def test_row16_planner_done_is_planned_and_starts_nothing():
-    d = route({"kind": "planner", "issue": 50, "result": "done"}, ["planning"])
-    assert labels_after(["planning"], d) == {"planned"}
-    assert d.start is None and "gate 1b" in d.line
-
-
-@pytest.mark.parametrize("result", ["blocked", "failed"])
-def test_row17_planner_blocked_waits_for_the_owner(result):
-    d = route({"kind": "planner", "issue": 50, "result": result}, ["planning"])
-    assert labels_after(["planning"], d) == {"waiting-for-me"}
-    assert d.start is None
-
-
-@pytest.mark.parametrize("label", ["plan:breakdown", "plan:bug"])
-def test_a_plan_label_by_someone_else_is_ignored(label):
-    d = route({"kind": "label", "issue": 50, "label": label, "actor": "stranger"}, [label])
-    assert (d.start, d.add, d.remove) == (None, [], [])
-
-
-@pytest.mark.parametrize("busy", ["planning", "planned"])
-def test_a_plan_label_on_an_issue_already_planned_starts_nothing(busy):
-    d = route({"kind": "label", "issue": 50, "label": "plan:breakdown", "actor": OWNER},
-              ["plan:breakdown", busy])
-    assert d.start is None
-
-
-def test_a_plan_label_while_paused_starts_nothing():
-    d = route({"kind": "label", "issue": 50, "label": "plan:bug", "actor": OWNER}, ["plan:bug"],
-              paused=True)
-    assert (d.start, d.add, d.remove) == (None, [], [])
-
-
-def test_planner_result_on_an_issue_not_planning_is_ignored():
-    d = route({"kind": "planner", "issue": 50, "result": "done"}, ["planned"])
-    assert (d.start, d.add, d.remove) == (None, [], [])
+# Rows 14-17 and 19 (the Planner) are gone: ADR-0026 D12.
 
 
 # --- rows 18-19: the Challenger (build step 7) ------------------------------------------
@@ -349,25 +288,6 @@ def test_row18_challenge_by_someone_else_is_ignored():
 def test_row18_challenge_while_paused_starts_nothing():
     d = route({"kind": "label", "issue": 60, "label": "challenge", "actor": OWNER}, ["challenge"],
               paused=True)
-    assert d.start is None
-
-
-def test_row19_a_finished_breakdown_starts_the_breakdown_check():
-    d = route({"kind": "planner", "issue": 50, "result": "done", "mode": "plan-breakdown"},
-              ["planning"])
-    assert labels_after(["planning"], d) == {"planned"}
-    assert d.start == "challenge-breakdown"
-
-
-def test_row19_a_bug_report_gets_no_breakdown_check():
-    d = route({"kind": "planner", "issue": 51, "result": "done", "mode": "plan-bug"},
-              ["planning"])
-    assert d.start is None
-
-
-def test_row19_a_failed_breakdown_gets_no_check():
-    d = route({"kind": "planner", "issue": 50, "result": "failed", "mode": "plan-breakdown"},
-              ["planning"])
     assert d.start is None
 
 
@@ -436,16 +356,6 @@ def test_main_merge_while_paused_reads_no_timeline(tmp_path, capsys):
     assert not any("/timeline" in c[-1] for c in gh.calls)
 
 
-def test_main_settle_passes_the_planner_mode(tmp_path, capsys):
-    class Gh:
-        def __call__(self, args, stdin=None):
-            return '[{"name": "planning"}]'
-    rc = dispatcher.main(["settle", "--issue", "50", "--planner", "done", "--mode",
-                          "plan-breakdown", "--owner", OWNER], gh=Gh())
-    assert rc == 0
-    assert '"start": "challenge-breakdown"' in capsys.readouterr().out
-
-
 # --- row 21: the owner opens a pull request that changes an ADR or a design note ----------
 
 ADR_PR = {"kind": "opened", "issue": 81, "actor": OWNER, "same_repo": True, "draft": False,
@@ -480,6 +390,7 @@ def test_facts_an_opened_pull_request(action):
     ("docs/architecture/decisions/ADR-0028-nvm-redundant-block.md", True),
     ("docs/design/agent-pipeline.md", True),
     ("docs/architecture/overview.md", False),
+    ("docs/crs/ADR-0028.toml", True),
     ("docs/requirements/nvm.md", False),
     ("docs/project/phase-2.md", False),
     ("shared/docs/design/x.md", False),
