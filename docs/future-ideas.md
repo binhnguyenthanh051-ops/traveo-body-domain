@@ -99,6 +99,9 @@ UDS command that raises a module from contract-only to diagnostic.
 - **Owner decision 2026-11-05:** compile-time switches are fine for now.
 
 ## Other parked ideas
+- **Parked: main (interrupt) stack bound + MSP high-water.** Built and host-tested; the bench check is
+  open. Branches `feat/msp-high-water` here and `feat/main-stack` in `stack_bound`. Decide at the
+  2027-01-31 checkpoint: finish or drop.
 - OTA with A/B banks (optional in Phase 2, not planned).
 - CAN intrusion detection (test it with `host_tools/secoc_attack`; optional in Phase 2, not planned).
 - Body High (Cortex-M7) board — unlocks cache + symmetric multicore hands-on (already noted in
