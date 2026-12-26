@@ -2,7 +2,8 @@
 
 **Re-planned:** 2026-09-23, after a month-long break. **Updated 2026-09-27 (W39 retro):** M5 closes
 in W40, not W48; rules 1 and 5 loosened, rule 10 added. Supersedes the dates in `docs/roadmap.md`
-(which still holds the topic inventory and the episode list).
+(which still holds the topic inventory and the episode list). **Updated 2026-12-26:** Phase 2 replaces
+M6-lite; rules 5 and 7 and the calendar changed (`docs/project/phase-2.md`).
 
 **Why re-plan:** the job search starts **Dec 2026 – Feb 2027**, not June 2027. The remaining
 roadmap (M5 + M6 + Track S + extras) was sized for June and does not fit. It does not need to:
@@ -25,12 +26,12 @@ stronger, but nothing on the bench is allowed to delay the job search.
 3. **One small delivery or blog every 1–2 weeks.** A delivery is something someone else could
    see: a published post, a tag, a README, a log capture, a demo trace.
 4. **Retrospective every Sunday at 10:00.** 30–45 minutes, template below, written into the week file.
-5. **Budget ~12 h/week; burst to ~20 h when there is more time.** A public holiday or a lighter
-   day-job week can carry a burst of up to ~20 h (likely W41). Bursts are planned at the Sunday
-   retro, not improvised mid-week. A plan that needs your best weeks fails on your average ones.
+5. **Budget 3–4 h/week for the project, plus one separate job slot** (interview prep and
+   applications). The job slot has a fixed day (Monday), comes before project work, and wins a
+   conflict. More is a bonus, never planned.
 6. **Today's task is done today.** Only sickness or an urgent matter moves it; write the reason
    in the retro. The time box still holds.
-7. **No new detours before Dec 6.** A new idea gets one line in `docs/future-ideas.md`. A
+7. **One step at a time (Phase 2).** A new idea gets one line in `docs/future-ideas.md`. A
    *finding* (something wrong in existing work) gets a row in `docs/project/findings.md`.
 8. **Commit at the end of every session**, even work in progress.
 9. **ADR/REQ ceremony only for decisions that will appear in a post.** Glue and bring-up shims
@@ -70,7 +71,7 @@ stronger, but nothing on the bench is allowed to delay the job search.
 | Before any bench day | — | Both firmware images build clean from the committed tree (F-003). |
 | Sun | ~1.5 h | **10:00 — retrospective (45 min)** + plan next week + optional light writing. A scheduled Claude task pre-fills the facts and drafts the plan at 10:00; you add energy/feelings and adjust. |
 
-About 10–12 hours a week; ~20 in a planned burst week (rule 5).
+About 3–4 hours a week for the project (rule 5). The table shows the slots available, not slots to fill.
 
 ---
 
@@ -107,22 +108,33 @@ plan planned for W41 was never written (there is no `docs/briefs/M6-brief.md` ye
 The cut-off is Wednesday of W40: if Stage 3 has not passed by then, W40 ends at Stages 0–4, and
 Stages 5–6 take the W41 Saturday.
 
-## Dec – Feb: M6-lite, while applying
+## Phase 2, from 2026-12-23
 
-Mostly writing on purpose, because interviewing takes time and energy too.
+See `docs/project/phase-2.md`. It replaces M6-lite: the watchdog is stage 2, and the threat-model
+essay and the capstone retrospective move to the end of the phase.
 
-- **Threat-model essay** — safety + security as one defensive story (EP.21 + EP.24 merged).
-- **Capstone retrospective** (EP.26) — what I'd do differently; the overview as centrepiece.
-- *Optional, only with spare energy:* watchdog + safe-state hands-on (EP.22).
+Outline to the checkpoint. Only the coming week is planned per day (rule 2).
 
-Planned week by week at the Sunday retros, like everything else.
+| Week | Dates | Project focus | Delivery |
+|---|---|---|---|
+| **W50** | Dec 7–13 | TARA closed | **ADR-0027 accepted** ✓ |
+| **W51–W52** | Dec 14–27 | On hold, direction agreed | Phase 2 direction ✓ |
+| **W53** | Dec 28–Jan 3 | Phase 2 plan on `main` · NVM requirements | **Plan + requirements** |
+| **W01** | Jan 4–10 | ADR-0028 (NVM, step 1a) + Challenger | **ADR-0028 accepted** |
+| **W02** | Jan 11–17 | Hidden exam · Planner · first tiny CR | **First NVM CR merged** |
+| **W03** | Jan 18–24 | Builder and Inspector on the rest of 1a · run the exam | **1a scored on the host** |
+| **W04** | Jan 25–31 | Post · **checkpoint Sun 31** | **1a post published** |
+
+Every week also has the job slot. The bench session that integrates 1a into both nodes comes after the
+checkpoint.
+
+---
 
 ## Cut / parked (moved to `docs/future-ideas.md`, nothing deleted)
 
 | Item | Why |
 |---|---|
 | Track S — S.3/S.4 | Standalone; doesn't serve the Dec window |
-| EEPROM emulator | SecOC persistence across reboot stays a documented limitation |
 | EP.20 — app-side UDS | The roadmap itself says diagnostics isn't the differentiator |
 | EP.23 — fault injection | Covered by M4 Seam 6 (dead CM0+) + the M5c forged/replay demo |
 | EP.25 — cache essay | Covered by a section of the M5 post ("Node B has a cache"); the standalone CM7 post was dropped 2026-11-05 |
