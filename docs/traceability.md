@@ -10,9 +10,10 @@
 | Area | Source | REQs | Fully traced | With gaps |
 |---|---|---|---|---|
 | REQ-LOG | `docs/requirements/logging.md` | 16 | 8 | 8 |
+| REQ-NVM | `docs/requirements/nvm.md` | 10 | 0 | 10 |
 | REQ-SECOC | `docs/requirements/secoc.md` | 13 | 13 | 0 |
 
-**19 gap(s)** in total — see [Gaps](#gaps).
+**39 gap(s)** in total — see [Gaps](#gaps).
 
 ## REQ-LOG
 
@@ -34,6 +35,21 @@
 | REQ-LOG-014 | Drain latency is bounded and published, so absence-assertions can settle | ADR-0023 D10 | `shared/log/src/log.c` | `shared/log/tests/test_log.c` ×3 | *(no column)* | *(no column)* | ❌ matrix-drift |
 | REQ-LOG-015 | Before a hand-off (jump, programming mode), flush the ring **and** the sink, bounded by time and by a no-progress count; the result never blocks the hand-off | ADR-0023 D13 | `shared/log/src/log.c` | `shared/log/tests/test_log.c` ×5 | *(no column)* | *(no column)* | ✅ |
 | REQ-LOG-016 | Each app image reports every task's stack high-water (task id, free words) right after each `APP_ALIVE`, as `LOG_EVT_TASK_STACK`, so the bench can check it against the static bound | ADR-0025 D5 | `node_a_gateway/app/src/health_task.c`<br>`node_b_actuator/proj_cm7/src/main.c` | `host_tools/tests/test_bench_summary.py` ×2 | *(no column)* | *(no column)* | ✅ |
+
+## REQ-NVM
+
+| REQ | Requirement | Traces | Impl | Test | On silicon | Observed by | Status |
+|---|---|---|---|---|---|---|---|
+| REQ-NVM-001 | A read gives bytes from exactly one write, or the default, never a mix | ADR-0028 | — | — | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; the event comes with the integration (ADR-0028 D7) | ❌ no-impl, no-test |
+| REQ-NVM-002 | "Saved" is reported only when the value is durable and checked | ADR-0028 | — | — | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; the event comes with the integration (ADR-0028 D7) | ❌ no-impl, no-test |
+| REQ-NVM-003 | The block is redundant: two copies, never both at risk in one write | ADR-0028 | — | — | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; the event comes with the integration (ADR-0028 D7) | ❌ no-impl, no-test |
+| REQ-NVM-004 | Every read reports a result; damaged data is never handed out as good | ADR-0028 | — | — | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; the event comes with the integration (ADR-0028 D7) | ❌ no-impl, no-test |
+| REQ-NVM-005 | Losing one copy is reported and repaired | ADR-0028 | — | — | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; the event comes with the integration (ADR-0028 D7) | ❌ no-impl, no-test |
+| REQ-NVM-006 | No content of the flash can fault the CPU | ADR-0028; ADR-0024 D3, D4 | — | — | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; the event comes with the integration (ADR-0028 D7) | ❌ no-impl, no-test |
+| REQ-NVM-007 | One hardware-independent package; it touches only the sectors in its config | ADR-0028; ADR-0001; ADR-0004 | — | — | deferred — integration into both nodes, after step 1a is scored | structural — flash only through `hal_flash_if_t`, addresses only from the config; the host fake sees every access | ❌ no-impl, no-test |
+| REQ-NVM-008 | No good copy: the default value, if configured, and the result says so | ADR-0028; ADR-0024 D3 | — | — | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; the event comes with the integration (ADR-0028 D7) | ❌ no-impl, no-test |
+| REQ-NVM-009 | Reads and writes are jobs, one at a time | ADR-0028 | — | — | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; the event comes with the integration (ADR-0028 D7) | ❌ no-impl, no-test |
+| REQ-NVM-010 | Each node's layout is one TOML file; a tool checks it and generates the C config | ADR-0028 D9; ADR-0004 | — | — | n/a — a host tool, not target behaviour | structural — the generator refuses a bad layout, and its `--check` runs in CI | ❌ no-impl, no-test |
 
 ## REQ-SECOC
 
@@ -74,9 +90,38 @@
 - **REQ-LOG-013** · `no-impl` · no impl tag (and no design-only tag)
 - **REQ-LOG-013** · `no-test` · no test tag (and no design-only tag)
 - **REQ-LOG-014** · `matrix-drift` · matrix names `test_bvt_harness`, but no such test file exists — `docs/requirements/logging.md`
+- **REQ-NVM-001** · `no-impl` · no impl tag (and no design-only tag)
+- **REQ-NVM-001** · `no-test` · no test tag (and no design-only tag)
+- **REQ-NVM-002** · `no-impl` · no impl tag (and no design-only tag)
+- **REQ-NVM-002** · `no-test` · no test tag (and no design-only tag)
+- **REQ-NVM-003** · `no-impl` · no impl tag (and no design-only tag)
+- **REQ-NVM-003** · `no-test` · no test tag (and no design-only tag)
+- **REQ-NVM-004** · `no-impl` · no impl tag (and no design-only tag)
+- **REQ-NVM-004** · `no-test` · no test tag (and no design-only tag)
+- **REQ-NVM-005** · `no-impl` · no impl tag (and no design-only tag)
+- **REQ-NVM-005** · `no-test` · no test tag (and no design-only tag)
+- **REQ-NVM-006** · `no-impl` · no impl tag (and no design-only tag)
+- **REQ-NVM-006** · `no-test` · no test tag (and no design-only tag)
+- **REQ-NVM-007** · `no-impl` · no impl tag (and no design-only tag)
+- **REQ-NVM-007** · `no-test` · no test tag (and no design-only tag)
+- **REQ-NVM-008** · `no-impl` · no impl tag (and no design-only tag)
+- **REQ-NVM-008** · `no-test` · no test tag (and no design-only tag)
+- **REQ-NVM-009** · `no-impl` · no impl tag (and no design-only tag)
+- **REQ-NVM-009** · `no-test` · no test tag (and no design-only tag)
+- **REQ-NVM-010** · `no-impl` · no impl tag (and no design-only tag)
+- **REQ-NVM-010** · `no-test` · no test tag (and no design-only tag)
 
 ## Deferred on silicon
 
+- **REQ-NVM-001** — deferred — integration into both nodes, after step 1a is scored
+- **REQ-NVM-002** — deferred — integration into both nodes, after step 1a is scored
+- **REQ-NVM-003** — deferred — integration into both nodes, after step 1a is scored
+- **REQ-NVM-004** — deferred — integration into both nodes, after step 1a is scored
+- **REQ-NVM-005** — deferred — integration into both nodes, after step 1a is scored
+- **REQ-NVM-006** — deferred — integration into both nodes, after step 1a is scored
+- **REQ-NVM-007** — deferred — integration into both nodes, after step 1a is scored
+- **REQ-NVM-008** — deferred — integration into both nodes, after step 1a is scored
+- **REQ-NVM-009** — deferred — integration into both nodes, after step 1a is scored
 - **REQ-SECOC-009** — deferred — host-verified only. A wrap needs ~22 min of `0x200` at 20 ms; the longest capture reached ctr 34964. Capture one on the next long bench run (M5-R8)
 
 ## Contract events not named by a requirement
@@ -126,3 +171,4 @@ opportunistically (`docs/traceability-convention.md` §6).
 | ADR-0025 | Static stack analysis with stack_bound (W46) | proposed | 0 | 0 |  |
 | ADR-0026 | Agent runtime — GitHub Actions, two GitHub Apps, rules the platform enforces | accepted | 10 | 20 |  |
 | ADR-0027 | TARA of the agent pipeline and its path to the ECUs | accepted | 0 | 0 | no test tag |
+| ADR-0028 | NVM — one redundant block in work flash, after AUTOSAR Fee and NvM (Phase 2, step 1a) | proposed | 0 | 0 |  |
