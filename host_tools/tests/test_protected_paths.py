@@ -1,8 +1,7 @@
 """Tests for protected_paths -- the CI check behind docs/design/agent-pipeline.md section 7.
 
-A pull request that touches a protected path fails, unless the owner added the label
-`protected-change-approved`. The list of protected paths lives in
-.github/pipeline/protected-paths.txt; these tests pin it against section 7, and pin the
+A pull request that touches a protected path gets a comment that lists it; nothing is blocked
+(ADR-0026 D11). The list of protected paths lives in .github/pipeline/protected-paths.txt; these tests pin it against section 7, and pin the
 glob rules the checker uses to read it."""
 import json
 import pathlib
