@@ -19,11 +19,30 @@ static unsigned       g_steps;
 static unsigned       g_erases[WF_SECTORS];
 static unsigned       g_cpu_reads;
 static unsigned       g_reprogram;
+static unsigned       g_calls;
+static unsigned       g_out_of_range;
+static unsigned       g_sector_calls[WF_SECTORS];
+static int            g_erase_broken[WF_SECTORS];
+static int            g_program_broken[WF_SECTORS];
 
 static int in_range(uint32_t addr, size_t len)
 {
     return (addr >= WF_BASE) && ((addr - WF_BASE) + len <= WF_SIZE) && ((addr & 3U) == 0U) &&
            ((len & 3U) == 0U);
+}
+
+/* Counts one call of the interface, on every sector it touches. */
+static void count_call(uint32_t addr, size_t len)
+{
+    g_calls++;
+    if ((addr < WF_BASE) || (len == 0U) || ((addr - WF_BASE) + len > WF_SIZE)) {
+        g_out_of_range++;
+        return;
+    }
+    for (unsigned s = (addr - WF_BASE) / WF_SECTOR_SIZE;
+         s <= ((addr - WF_BASE) + (uint32_t)len - 1U) / WF_SECTOR_SIZE; ++s) {
+        g_sector_calls[s]++;
+    }
 }
 
 static unsigned word_index(uint32_t addr) { return (addr - WF_BASE) / 4U; }
@@ -46,12 +65,16 @@ static step_t step(void)
 
 static int fake_erase_sector(uint32_t addr)
 {
+    count_call(addr, WF_SECTOR_SIZE);
     if (!in_range(addr, WF_SECTOR_SIZE) || (((addr - WF_BASE) % WF_SECTOR_SIZE) != 0U)) {
         return -1;
     }
     step_t s = step();
     if (s == STEP_OFF) {
         return -1;
+    }
+    if ((s == STEP_OK) && (g_erase_broken[(addr - WF_BASE) / WF_SECTOR_SIZE] != 0)) {
+        return -1;                  /* the content stays as it was */
     }
     unsigned first = word_index(addr);
     for (unsigned i = 0U; i < WF_SECTOR_SIZE / 4U; ++i) {
@@ -65,6 +88,7 @@ static int fake_erase_sector(uint32_t addr)
 
 static int fake_write(uint32_t addr, const uint8_t *src, size_t len)
 {
+    count_call(addr, len);
     if (!in_range(addr, len) || (src == NULL)) {
         return -1;
     }
@@ -82,6 +106,9 @@ static int fake_write(uint32_t addr, const uint8_t *src, size_t len)
             g_state[w] = W_TORN;
             return -1;
         }
+        if (g_program_broken[w / (WF_SECTOR_SIZE / 4U)] != 0) {
+            return -1;              /* the word stays erased */
+        }
         g_value[w] = (uint32_t)src[off] | ((uint32_t)src[off + 1U] << 8) |
                      ((uint32_t)src[off + 2U] << 16) | ((uint32_t)src[off + 3U] << 24);
         g_state[w] = W_PROGRAMMED;
@@ -91,6 +118,7 @@ static int fake_write(uint32_t addr, const uint8_t *src, size_t len)
 
 static int fake_blank_check(uint32_t addr, size_t len)
 {
+    count_call(addr, len);
     if (!g_powered || !in_range(addr, len)) {
         return -1;
     }
@@ -104,6 +132,7 @@ static int fake_blank_check(uint32_t addr, size_t len)
 
 static int fake_read_checked(uint32_t addr, uint8_t *dst, size_t len)
 {
+    count_call(addr, len);
     if (!g_powered || !in_range(addr, len) || (dst == NULL)) {
         return -1;
     }
@@ -129,7 +158,8 @@ static int fake_read_checked(uint32_t addr, uint8_t *dst, size_t len)
 
 static int fake_cpu_read(uint32_t addr, uint8_t *dst, size_t len)
 {
-    (void)addr; (void)dst; (void)len;
+    (void)dst;
+    count_call(addr, len);
     g_cpu_reads++;                  /* a CPU read of a torn word would fault on target */
     return -1;
 }
@@ -160,6 +190,13 @@ void wflash_fake_reset(void)
     g_steps = 0U;
     g_cpu_reads = 0U;
     g_reprogram = 0U;
+    g_calls = 0U;
+    g_out_of_range = 0U;
+    for (unsigned i = 0U; i < WF_SECTORS; ++i) {
+        g_sector_calls[i] = 0U;
+        g_erase_broken[i] = 0;
+        g_program_broken[i] = 0;
+    }
 }
 
 void wflash_fake_set_torn_mode(wf_torn_mode_t mode) { g_torn_mode = mode; }
@@ -188,3 +225,20 @@ unsigned wflash_fake_erase_count(uint32_t sector_addr)
 
 unsigned wflash_fake_cpu_reads(void) { return g_cpu_reads; }
 unsigned wflash_fake_reprogram_violations(void) { return g_reprogram; }
+
+void wflash_fake_break_erase(uint32_t sector_addr, int broken)
+{
+    g_erase_broken[(sector_addr - WF_BASE) / WF_SECTOR_SIZE] = broken;
+}
+
+void wflash_fake_break_program(uint32_t sector_addr, int broken)
+{
+    g_program_broken[(sector_addr - WF_BASE) / WF_SECTOR_SIZE] = broken;
+}
+
+unsigned wflash_fake_calls(void) { return g_calls; }
+unsigned wflash_fake_sector_calls(uint32_t sector_addr)
+{
+    return g_sector_calls[(sector_addr - WF_BASE) / WF_SECTOR_SIZE];
+}
+unsigned wflash_fake_out_of_range(void) { return g_out_of_range; }

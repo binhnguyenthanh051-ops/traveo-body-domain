@@ -10,10 +10,10 @@
 | Area | Source | REQs | Fully traced | With gaps |
 |---|---|---|---|---|
 | REQ-LOG | `docs/requirements/logging.md` | 16 | 8 | 8 |
-| REQ-NVM | `docs/requirements/nvm.md` | 10 | 0 | 10 |
+| REQ-NVM | `docs/requirements/nvm.md` | 11 | 0 | 11 |
 | REQ-SECOC | `docs/requirements/secoc.md` | 13 | 13 | 0 |
 
-**39 gap(s)** in total — see [Gaps](#gaps).
+**41 gap(s)** in total — see [Gaps](#gaps).
 
 ## REQ-LOG
 
@@ -50,6 +50,7 @@
 | REQ-NVM-008 | No good copy: the default value, if configured, and the result says so | ADR-0028; ADR-0024 D3 | — | — | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; at the integration `NVM_JOB` in the first job after the reset (ADR-0028 D7) | ❌ no-impl, no-test |
 | REQ-NVM-009 | Reads and writes are jobs, one at a time | ADR-0028 | — | — | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; at the integration `NVM_JOB` in the first job after the reset (ADR-0028 D7) | ❌ no-impl, no-test |
 | REQ-NVM-010 | Each node's layout is one TOML file; a tool checks it and generates the C config | ADR-0028 D9; ADR-0004 | — | — | n/a — a host tool, not target behaviour | structural — the generator refuses a bad layout, and its `--check` runs in CI | ❌ no-impl, no-test |
+| REQ-NVM-011 | A failed write is reported, and the last saved value stays the answer | ADR-0028 | — | — | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; at the integration `NVM_JOB` with the result *failed* (ADR-0028 D7) | ❌ no-impl, no-test |
 
 ## REQ-SECOC
 
@@ -110,6 +111,8 @@
 - **REQ-NVM-009** · `no-test` · no test tag (and no design-only tag)
 - **REQ-NVM-010** · `no-impl` · no impl tag (and no design-only tag)
 - **REQ-NVM-010** · `no-test` · no test tag (and no design-only tag)
+- **REQ-NVM-011** · `no-impl` · no impl tag (and no design-only tag)
+- **REQ-NVM-011** · `no-test` · no test tag (and no design-only tag)
 
 ## Deferred on silicon
 
@@ -122,6 +125,7 @@
 - **REQ-NVM-007** — deferred — integration into both nodes, after step 1a is scored
 - **REQ-NVM-008** — deferred — integration into both nodes, after step 1a is scored
 - **REQ-NVM-009** — deferred — integration into both nodes, after step 1a is scored
+- **REQ-NVM-011** — deferred — integration into both nodes, after step 1a is scored
 - **REQ-SECOC-009** — deferred — host-verified only. A wrap needs ~22 min of `0x200` at 20 ms; the longest capture reached ctr 34964. Capture one on the next long bench run (M5-R8)
 
 ## Contract events not named by a requirement
@@ -171,4 +175,4 @@ opportunistically (`docs/traceability-convention.md` §6).
 | ADR-0025 | Static stack analysis with stack_bound (W46) | proposed | 0 | 0 |  |
 | ADR-0026 | Agent runtime — GitHub Actions, two GitHub Apps, rules the platform enforces | accepted | 10 | 20 |  |
 | ADR-0027 | TARA of the agent pipeline and its path to the ECUs | accepted | 0 | 0 | no test tag |
-| ADR-0028 | NVM — one redundant block in work flash, after AUTOSAR Fee and NvM (Phase 2, step 1a) | proposed | 0 | 0 |  |
+| ADR-0028 | NVM — one redundant block in work flash, after AUTOSAR Fee and NvM (Phase 2, step 1a) | proposed | 0 | 1 |  |
