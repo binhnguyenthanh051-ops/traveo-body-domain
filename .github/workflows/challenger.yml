@@ -81,7 +81,7 @@ jobs:
               gh pr view "$NUMBER" --repo "$GITHUB_REPOSITORY" --json title,body --jq '"Title: " + .title + "\n\n" + .body'
               echo
               echo "## The diff"
-              gh pr diff "$NUMBER" --repo "$GITHUB_REPOSITORY" | head -c 60000
+              gh pr diff "$NUMBER" --repo "$GITHUB_REPOSITORY" | python host_tools/diff_material.py --limit 60000
             else
               echo "## Issue #$NUMBER"
               gh issue view "$NUMBER" --repo "$GITHUB_REPOSITORY" --json title,body --jq '"Title: " + .title + "\n\n" + .body'
@@ -100,7 +100,7 @@ jobs:
             fi
           } > "$RUNNER_TEMP/prompt.md"
           delim="EOF_$(openssl rand -hex 8)"
-          { echo "text<<$delim"; cat "$RUNNER_TEMP/prompt.md"; echo "$delim"; } >> "$GITHUB_OUTPUT"
+          { echo "text<<$delim"; cat "$RUNNER_TEMP/prompt.md"; echo; echo "$delim"; } >> "$GITHUB_OUTPUT"
       - name: Challenger agent
         uses: anthropics/claude-code-action@4d75e5f390ee76b2e09c1980ecc99ff3a2e088c8  # v1.0.275
         with:

@@ -81,7 +81,7 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/milestones?state=open" --jq '.[] | "- " + .title'
           } > "$RUNNER_TEMP/prompt.md"
           delim="EOF_$(openssl rand -hex 8)"
-          { echo "text<<$delim"; cat "$RUNNER_TEMP/prompt.md"; echo "$delim"; } >> "$GITHUB_OUTPUT"
+          { echo "text<<$delim"; cat "$RUNNER_TEMP/prompt.md"; echo; echo "$delim"; } >> "$GITHUB_OUTPUT"
       - name: Planner agent
         uses: anthropics/claude-code-action@4d75e5f390ee76b2e09c1980ecc99ff3a2e088c8  # v1.0.275
         with:

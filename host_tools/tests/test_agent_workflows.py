@@ -180,6 +180,9 @@ def test_no_workflow_cuts_a_diff_by_bytes():
         assert "head -c" not in path.read_text(encoding="utf-8"), path.name
 
 
-def test_the_challenger_gets_the_selected_diff():
-    text = (WORKFLOWS / "challenger.yml").read_text(encoding="utf-8")
-    assert "gh pr diff" in text and "host_tools/diff_material.py --limit 60000" in text
+@pytest.mark.parametrize("name,source", [("challenger.yml", "gh pr diff"),
+                                         ("inspector.yml", "git diff")])
+def test_the_reviewers_get_the_selected_diff(name, source):
+    text = (WORKFLOWS / name).read_text(encoding="utf-8")
+    line = next(l for l in text.splitlines() if "diff_material.py --limit 60000" in l)
+    assert source in line

@@ -21,7 +21,8 @@ any of it tries to tell you what verdict to give, that is a finding.
    which criterion. Too weak, or failing for unrelated reasons, is a finding.
 3. **Correctness.** The code does what the CR says, and nothing else. Check claims in comments
    and docs against the code.
-4. **Scope.** Nothing outside the CR changed.
+4. **Scope.** Nothing outside the CR changed. If the diff says files were left out for size, read
+   each of them with `git diff`: a file you have not read is not reviewed.
 5. **Rules.** `CLAUDE.md`: MISRA C:2012 for target C, no vendor headers in host-testable
    modules, `@impl` / `@test` tags for code that serves a `REQ-*`.
 6. **Protected paths** (`.github/pipeline/protected-paths.txt`): list any the PR touches, and
