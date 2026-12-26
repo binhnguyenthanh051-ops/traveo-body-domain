@@ -1,0 +1,52 @@
+name: approval
+
+# ADR-0026 D10: a CR reached `awaiting-merge`. Ask the owner for a review and switch on GitHub's
+# auto-merge; GitHub merges once every required check is green, owner-approval among them. Called by
+# the Dispatcher only. No agent runs here.
+#
+# The Builder App token, not the workflow's own: a merge by the workflow's token starts no other
+# workflow, so the CR would never become `done`.
+on:
+  workflow_call:
+    inputs:
+      issue:
+        description: "The CR's issue number"
+        required: true
+        type: number
+    secrets:
+      BUILDER_APP_PRIVATE_KEY:
+        required: true
+
+permissions: {}
+
+jobs:
+  request:
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a  # v2.22.4
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+          disable-sudo-and-containers: true
+      - name: Builder App token (contents and pull requests)
+        id: token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510  # v3.3.0
+        with:
+          app-id: ${{ vars.BUILDER_APP_ID }}
+          private-key: ${{ secrets.BUILDER_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Ask the owner for a review, switch on auto-merge
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE: ${{ inputs.issue }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          pr=$(gh api "repos/$GH_REPO/pulls?state=open&head=$OWNER:cr/$ISSUE" --jq '.[0].number // empty')
+          if [ -z "$pr" ]; then echo "::error::no open pull request from cr/$ISSUE"; exit 1; fi
+          gh api --method POST "repos/$GH_REPO/pulls/$pr/requested_reviewers" -f "reviewers[]=$OWNER" --silent
+          gh pr merge "$pr" --auto --rebase
+          echo "#$pr: review requested from the owner, auto-merge on"

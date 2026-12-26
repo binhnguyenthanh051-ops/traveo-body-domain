@@ -8,8 +8,7 @@ name: inspector
 #
 # Write is allowed for its report only in practice: this job holds no token that can push, and
 # only .pipeline/review.md leaves the runner.
-# Never a GitHub approval: an app approval would satisfy the Owner_approval ruleset, and then the
-# Builder app could merge. Only the owner approves and merges.
+# Never a GitHub approval: only the owner's counts (ADR-0026 D9), and an app's would only mislead.
 on:
   workflow_call:
     inputs:

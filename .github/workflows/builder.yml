@@ -26,7 +26,7 @@ on:
         required: true
     outputs:
       result:
-        description: "done | blocked | protected | failed"
+        description: "done | blocked | failed"
         value: ${{ jobs.publish.outputs.result }}
 
 permissions: {}
@@ -252,12 +252,24 @@ jobs:
           fi
           git fetch --quiet "$out/cr.bundle" "cr/$ISSUE:cr/$ISSUE"
           git diff --name-only "origin/main...cr/$ISSUE" > "$RUNNER_TEMP/changed.txt"
-          protected=0
-          python host_tools/protected_paths.py --changed "$RUNNER_TEMP/changed.txt" || protected=1
+          # ADR-0026 D11: a protected path is listed on the pull request, not stopped. A workflow file
+          # is: the app has no Workflows permission, so GitHub would refuse the push.
+          if grep -q '^\.github/workflows/' "$RUNNER_TEMP/changed.txt"; then
+            { echo "The Builder changed a workflow file, which its app may not push (run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID); nothing was pushed."
+              echo; grep '^\.github/workflows/' "$RUNNER_TEMP/changed.txt"; } > "$RUNNER_TEMP/blocked.md"
+            gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/blocked.md"
+            echo "result=blocked" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$MODE" = "rework" ]; then
+            # The new commit is not reviewed yet: no merge until the CR awaits it again (D10).
+            pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "cr/$ISSUE" --state open --json number --jq '.[0].number // empty')
+            if [ -n "$pr" ]; then gh pr merge "$pr" --repo "$GITHUB_REPOSITORY" --disable-auto || true; fi
+          fi
           git push --quiet "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "cr/$ISSUE"
           if [ "$MODE" = "build" ]; then
             { tail -n +2 "$out/result.md"; echo; echo "Closes #$ISSUE."; } > "$RUNNER_TEMP/pr.md"
             title=$(gh issue view "$ISSUE" --repo "$GITHUB_REPOSITORY" --json title --jq .title)
             gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "cr/$ISSUE" --title "$title (#$ISSUE)" --body-file "$RUNNER_TEMP/pr.md"
           fi
-          if [ "$protected" = 1 ]; then echo "result=protected" >> "$GITHUB_OUTPUT"; else echo "result=done" >> "$GITHUB_OUTPUT"; fi
+          echo "result=done" >> "$GITHUB_OUTPUT"

@@ -31,7 +31,8 @@
 **Non-goals**
 
 - The pipeline never decides the design.
-- The pipeline never merges. Only I merge.
+- Nothing merges without me: I merge my own pull requests, and an agent's merges itself only after my
+  approving review of its last commit (ADR-0026 D9, D10).
 - The pipeline never tags a release. Only I tag.
 
 **Measurable goals**
@@ -54,7 +55,7 @@ One agent can appear in more than one state. The diagram in section 6 shows stat
 | Me | human | everything | requirements, ADRs and design notes (with Claude Code), approvals, merges, release tags | - |
 | Challenger | agent | my draft ADR or design note, requirements, architecture doc, the Planner's breakdown | questions and findings | writes the design, approves anything |
 | Planner | agent | the approved ADR, requirements | CRs and bug reports as `draft` issues | changes the design, sets `ready` |
-| Builder | agent | the CR, design note, repo | branch, tests, code, pull request, rework fixes | merges, changes protected files (section 7), widens the scope of a CR |
+| Builder | agent | the CR, design note, repo | branch, tests, code, pull request, rework fixes | approves, merges without my approval, changes a workflow, widens the scope of a CR |
 | Inspector | agent | the pull request, the CR, the design note only | review verdict and findings on the pull request | sees the Builder's reasoning, edits code |
 | Test station | script | the code | pass or fail, and logs | - |
 
@@ -107,12 +108,12 @@ starts jobs; it never pushes code.
 | 3 | host CI finished on `cr/<n>`, success | state `building` or `rework` | → `review` | Inspector |
 | 3b | same, success | state `review` (a CI re-run) | none | Inspector again |
 | 4 | same, failure | state `building` or `rework` | → `rework`, round +1 | Builder (rework) |
-| 5 | Inspector result: approve | `level:host` | `review` → `awaiting-merge` | nothing; I am notified |
+| 5 | Inspector result: approve | `level:host` | `review` → `awaiting-merge` | review request to me, auto-merge on (`approval.yml`) |
 | 6 | same | `level:on-target` or `level:both` | `review` → `needs-bench` | nothing; the bench is booked |
 | 7 | Inspector result: changes | none | `review` → `rework`, round +1 | Builder (rework) |
-| 8 | bench status posted, pass | state `needs-bench` | → `awaiting-merge` | nothing |
+| 8 | bench status posted, pass | state `needs-bench` | → `awaiting-merge` | review request to me, auto-merge on |
 | 9 | same, fail | state `needs-bench` | → `rework`, round +1 | Builder (rework) |
-| 10 | Builder result: blocked, protected path, or failed | none | → `waiting-for-me` | nothing |
+| 10 | Builder result: blocked or failed | none | → `waiting-for-me` | nothing |
 | 10b | Inspector run failed (no verdict) | state `review` | → `waiting-for-me` | nothing |
 | 11 | I add `rework` to a `waiting-for-me` CR | my answer is on the CR | → `rework`, round +1 | Builder, one more round |
 | 12 | I add `ready` or `draft` | unblock, or the CR was wrong | as I set them | nothing; row 1 picks it up |
@@ -132,7 +133,7 @@ starts jobs; it never pushes code.
   agent can unpause the pipeline.
 - **Fork:** a CI result or merge from a pull request whose head is not this repository.
 - **Someone else's label:** a label added by anyone but me (`ready`, `rework`, `draft`,
-  `protected-change-approved`). The Dispatcher's own label changes start no new run.
+  `challenge`). The Dispatcher's own label changes start no new run.
 - **Someone else's pull request:** row 21 only starts on mine; an app's PR starts nothing.
 - **Comments:** never route, whoever writes them. Bot comments do not even start a run, so the
   status line cannot feed back into the Dispatcher.
@@ -150,8 +151,7 @@ starts jobs; it never pushes code.
 - A missing form field is the Builder's to report: it checks the issue first and reports
   `blocked`, which row 10 routes to me.
 - The Inspector (step 5) posts its review on the pull request as a **comment, never a GitHub
-  approval**: an app approval would satisfy the one-approval rule on `main`, and the Builder app
-  could then merge. Its verdict reaches the Dispatcher as the job's output, not as text.
+  approval**: only my approval counts (ADR-0026 D9), so an app's would only mislead. Its verdict reaches the Dispatcher as the job's output, not as text.
 - The Planner (step 6) writes draft issues through a script that checks them against the
   issue-form contract, then posts one comment on the source issue listing each draft with its
   acceptance criteria: the list I approve at gate 1b, by adding `ready` and a `level:*` label
@@ -211,8 +211,8 @@ starts jobs; it never pushes code.
 | `review` | Inspector is reviewing | Dispatcher, on the Inspector's result (rows 5-7) |
 | `rework` | Builder is fixing findings or a failed test | Dispatcher, on the CI result (rows 3-4) |
 | `needs-bench` | waiting for me to plug the board | Dispatcher, on the bench status (rows 8-9) |
-| `awaiting-merge` | all evidence is there, waiting for me | me (gate 2) |
-| `waiting-for-me` | blocked, disputed, cap reached or protected change | me |
+| `awaiting-merge` | all evidence is there, waiting for my approval | me (gate 2: Approve; GitHub merges) |
+| `waiting-for-me` | blocked, disputed or cap reached | me |
 | `done` | merged | - |
 
 Plus two label families the Dispatcher reads: `level:host`, `level:on-target`, `level:both`
@@ -272,7 +272,7 @@ stateDiagram-v2
     WaitingForMe --> Building: I unblock
     WaitingForMe --> Rework: I answer
     WaitingForMe --> Draft: CR was wrong
-    AwaitingMerge --> Done: I merge (gate 2)
+    AwaitingMerge --> Done: I approve (gate 2), GitHub merges
     Done --> [*]
 ```
 
@@ -286,7 +286,8 @@ stateDiagram-v2
 | Rework cap reached (2 rounds) | stop, `waiting-for-me` |
 | Builder and Inspector disagree | I am the referee |
 | Builder is blocked or unsure | stop, `waiting-for-me`; it does not guess |
-| Change needs a protected file | stop, `waiting-for-me`, with a proposal (section 7) |
+| Change needs a protected file | it goes through review and is listed for my approval (section 7) |
+| Change needs a workflow file | stop, `waiting-for-me`: the Builder app may not push it |
 | CR itself was wrong | after I referee, back to `draft`; the Planner rewrites it |
 | The design was wrong, not the CR | the CR is paused; I change the ADR and pass gate 1a again |
 | CR fields missing | Builder does not start |
@@ -306,7 +307,7 @@ stateDiagram-v2
 
 - One CR per Builder run.
 - Rework cap: 2 rounds.
-- The Builder never changes these without my approval as referee:
+- **Protected paths.** A change to one of these is listed on the pull request, for me to look at first:
   - requirements (`docs/requirements/`)
   - design notes (`docs/design/`)
   - architecture of the platform and software (`docs/architecture/overview.md`, ADRs in
@@ -326,12 +327,11 @@ stateDiagram-v2
     - the secret patterns in `.gitignore`
   - the plan and week files (`docs/project/`) and `CLAUDE.md`
   - the agent definitions (prompts, skills, workflows)
-- If a CR needs a change to linker, keys or architecture, the Builder stops, sets
-  `waiting-for-me` and describes the change it wants. I approve or reject as referee.
-- Enforced by a CI path check: a pull request that touches a protected path fails unless I
-  added the label `protected-change-approved`.
-- "Never merges" is enforced by branch protection on `main` (only I can merge, checks are
-  required), not by an instruction to the agent.
+- The Builder does not stop for them. It stops only for a workflow file, which its app may not push.
+- The list is one comment by the `protected-paths` check. It blocks nothing: my approval of the commit
+  covers the listed files (ADR-0026 D11).
+- "Nothing merges without me" is enforced by the required status `owner-approval`: only my review of the
+  current commit turns it green, never an app's. It is not an instruction to an agent.
 - No agent creates a tag or a release.
 - Pause switch: the repository variable `PIPELINE_PAUSED=true`. The Dispatcher routes nothing
   while it is set (section 3).
@@ -364,7 +364,7 @@ After two weeks of running (by 2026-11-29) the pipeline works if:
 - 2 CRs or bug fixes per week were merged, and I did not write or edit the code.
 - Every merged pull request has tests and traceability.
 - Every merged pull request shows its tests failing before the code was added.
-- No pull request was merged by an agent, and no protected file changed without my label.
+- No pull request was merged by an agent, and no protected file changed without my approval.
 - Every on-target verdict came from the script's exit code.
 - No CR used more than 2 rework rounds without stopping for me.
 - Three numbers are logged per CR: rework rounds, time from `ready` to merge, and referee calls.
@@ -706,4 +706,6 @@ Rejected for now, to verify if the proposal is not enough:
   (Challenger finding on #52).
 - 2026-12-26: the Challenger starts when I open a design pull request (row 21), and every failure is
   commented (F-023).
+- 2026-12-26: my approving review replaces the label `protected-change-approved`; approved agent pull
+  requests merge themselves (ADR-0026 D9 to D11).
 - M5 (SecOC) was closed before this pipeline starts.

@@ -22,11 +22,13 @@ NAMES = {
     "settle-rework": "The Dispatcher (routing a result)", "builder": "The Builder",
     "builder-rework": "The Builder (rework)", "inspector": "The Inspector",
     "planner": "The Planner", "challenger-design": "The Challenger",
-    "challenger-breakdown": "The Challenger (breakdown check)"}
+    "challenger-breakdown": "The Challenger (breakdown check)",
+    "approval": "The request for your approval"}
 # builder.yml's publish job comments on its own failure, with the run link.
 REPORTS_ITSELF = {"builder", "builder-rework"}
 AGAIN = {
     "challenger-design": "To run it again, add the label `challenge`.",
+    "approval": "The CR is reviewed; approve its pull request and merge it by hand.",
     "route": "Nothing was started. Open the run and use \"Re-run failed jobs\"."}
 AGAIN_DEFAULT = "The run has the log; the issue's label shows the next step."
 

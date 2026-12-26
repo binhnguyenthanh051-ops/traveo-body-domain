@@ -11,6 +11,7 @@ name: dispatcher
 #   challenger-design     the Challenger on the owner's design pull request or `challenge` (challenger.yml)
 #   challenger-breakdown  the Challenger after a breakdown, once settle routed it; advice only
 #   settle    route the agent's result, change labels
+#   approval  ask the owner for a review, switch on auto-merge (approval.yml)
 #   report-failure  comment any agent failure on its pull request or issue (agent_failure.py)
 #   status  one status line per run, also when nothing was done, on the "Pipeline status" issue
 #
@@ -273,10 +274,22 @@ jobs:
             --owner "$OWNER" $PAUSED > "$RUNNER_TEMP/decision.json"
           python host_tools/dispatch_apply.py "$RUNNER_TEMP/decision.json" >> "$GITHUB_OUTPUT"
 
+  approval:
+    # Row 5 (after settle) or row 8 (the bench status, decided by route): the CR awaits the merge.
+    # Scripted: ask the owner for a review, switch on auto-merge (ADR-0026 D10).
+    needs: [route, settle]
+    if: always() && (needs.route.outputs.start == 'request-approval' || needs.settle.outputs.start == 'request-approval')
+    permissions: {}
+    uses: ./.github/workflows/approval.yml
+    with:
+      issue: ${{ fromJSON(needs.route.outputs.issue) }}
+    secrets:
+      BUILDER_APP_PRIVATE_KEY: ${{ secrets.BUILDER_APP_PRIVATE_KEY }}
+
   report-failure:
     # F-023: a failure used to leave only a line on the status issue. toJSON(needs) holds every
     # job's result and outputs; the quoted words match a whole value, never part of a line.
-    needs: [route, builder, inspector, planner, settle, challenger-design, challenger-breakdown, builder-rework, settle-rework]
+    needs: [route, builder, inspector, planner, settle, challenger-design, challenger-breakdown, builder-rework, settle-rework, approval]
     if: always() && (contains(toJSON(needs), '"failure"') || contains(toJSON(needs), '"cancelled"') || contains(toJSON(needs), '"failed"'))
     runs-on: ubuntu-latest
     permissions:
@@ -308,7 +321,7 @@ jobs:
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
   status:
-    needs: [route, builder, inspector, planner, settle, challenger-design, challenger-breakdown, builder-rework, settle-rework]
+    needs: [route, builder, inspector, planner, settle, challenger-design, challenger-breakdown, builder-rework, settle-rework, approval]
     if: always() && needs.route.result != 'skipped'
     runs-on: ubuntu-latest
     permissions:

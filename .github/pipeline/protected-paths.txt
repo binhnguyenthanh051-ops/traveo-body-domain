@@ -1,6 +1,6 @@
 # Protected paths: docs/design/agent-pipeline.md section 7.
-# A pull request that touches one of these fails the `protected-paths` check, unless the
-# owner added the label `protected-change-approved`. Read by host_tools/protected_paths.py.
+# A pull request that touches one of these gets a comment that lists them, for the owner to look
+# at first (ADR-0026 D11). Nothing is blocked. Read by host_tools/protected_paths.py.
 #
 # Rules: one pattern per line. A trailing / means the whole folder. Without a /, a pattern is
 # an exact path from the repo root. `*` stays inside one folder; `**/` is any number of folders.
@@ -49,3 +49,5 @@ host_tools/bench_run.py
 host_tools/bench_gate.py
 host_tools/release_check.py
 host_tools/bundle_check.py
+host_tools/owner_approval.py
+host_tools/agent_failure.py

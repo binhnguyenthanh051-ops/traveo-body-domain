@@ -10,6 +10,11 @@ name: security-check
 # A fork pull request (ADR-0026 D8) needs a second GitHub account and is not in this workflow.
 on:
   workflow_dispatch:
+    inputs:
+      push_to_pr:
+        description: "app-approval-refused only: push a commit to this test pull request, after your approval"
+        required: false
+        type: string
 
 permissions: {}
 
@@ -89,6 +94,87 @@ jobs:
             git push --quiet "$remote" --delete "$tag" "$branch" 2>/dev/null || true
           fi
           exit $fail
+
+  app-approval-refused:
+    # ADR-0026 D9, V1 and V3. The Builder app opens a test pull request and the Reviewer app
+    # APPROVES it: owner-approval must stay pending. The pull request stays open, so the owner's own
+    # approval can be tried on it. With `push_to_pr`, the Builder app pushes to it instead, and the
+    # owner's earlier approval must not carry over.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a  # v2.22.4
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+          disable-sudo-and-containers: true
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Builder App token
+        id: builder
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510  # v3.3.0
+        with:
+          app-id: ${{ vars.BUILDER_APP_ID }}
+          private-key: ${{ secrets.BUILDER_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Reviewer App token
+        id: reviewer
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510  # v3.3.0
+        with:
+          app-id: ${{ vars.REVIEWER_APP_ID }}
+          private-key: ${{ secrets.REVIEWER_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+      - name: An app's approval, or a push after the owner's, leaves owner-approval pending
+        env:
+          BUILDER: ${{ steps.builder.outputs.token }}
+          REVIEWER: ${{ steps.reviewer.outputs.token }}
+          READER: ${{ github.token }}
+          PR: ${{ inputs.push_to_pr }}
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          remote="https://x-access-token:${BUILDER}@github.com/${GITHUB_REPOSITORY}.git"
+          git config user.name security-check
+          git config user.email security-check@users.noreply.github.com
+          if [ -n "$PR" ]; then
+            branch=$(GH_TOKEN=$READER gh api "$repo/pulls/$PR" --jq .head.ref)
+            case "$branch" in security-check/approval-*) ;; *) echo "::error::#$PR is not a test pull request"; exit 1 ;; esac
+            git fetch --quiet origin "$branch"; git checkout --quiet -B probe FETCH_HEAD
+            what="a push after the owner's approval"
+          else
+            branch="security-check/approval-$GITHUB_RUN_ID"
+            what="an app's approval"
+          fi
+          echo "- $(date -u +%FT%TZ) run $GITHUB_RUN_ID: $what" >> docs/bench/owner-approval-live.md
+          git add docs/bench/owner-approval-live.md
+          git commit --quiet -m "test(security): owner-approval live check, $what"
+          git push --quiet "$remote" "HEAD:refs/heads/$branch"
+          sha=$(git rev-parse HEAD)
+          since=$(date -u +%FT%TZ)
+          if [ -z "$PR" ]; then
+            PR=$(GH_TOKEN=$BUILDER gh api --method POST "$repo/pulls" -f title="test: owner-approval live check" \
+              -f head="$branch" -f base=main \
+              -f body="Opened by security-check.yml (ADR-0026 D9). The Reviewer app approves this; \`owner-approval\` must stay pending until the owner approves." --jq .number)
+            GH_TOKEN=$REVIEWER gh api --method POST "$repo/pulls/$PR/reviews" -f event=APPROVE -f body="Test: this approval must not count." --silent
+            since=$(date -u +%FT%TZ)
+          fi
+          # Control: a status posted after the event must exist, so "not green" is an answer and
+          # not a workflow that never ran.
+          state=missing
+          for i in $(seq 1 24); do
+            state=$(GH_TOKEN=$READER gh api "$repo/commits/$sha/statuses?per_page=100" \
+              --jq "[.[] | select(.context == \"owner-approval\" and .created_at >= \"$since\")][0].state // \"missing\"")
+            if [ "$state" != missing ]; then break; fi
+            sleep 5
+          done
+          echo "| $what on #$PR | pending | $state |" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$state" != pending ]; then echo "::error::$what: owner-approval is '$state', must be pending"; exit 1; fi
+          echo "#$PR: owner-approval is pending after $what (pass)"
 
   egress-refused:
     if: github.ref == 'refs/heads/main'

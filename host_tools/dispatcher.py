@@ -26,7 +26,7 @@ import cr_queue  # noqa: E402
 
 STATES = ("draft", "ready", "building", "review", "rework", "needs-bench",
           "awaiting-merge", "waiting-for-me", "done")
-GATE_LABELS = {"ready", "rework", "draft", "protected-change-approved",
+GATE_LABELS = {"ready", "rework", "draft",
                "plan:breakdown", "plan:bug", "challenge"}
 PLAN_LABELS = {"plan:breakdown": "plan-breakdown", "plan:bug": "plan-bug"}
 CAP = 2                 # rework rounds before the owner referees
@@ -41,7 +41,7 @@ class Decision:
     issue: int | None
     add: list
     remove: list
-    start: str | None    # "build" | "rework" | "inspect" | None
+    start: str | None    # "build" | "rework" | "inspect" | "request-approval" | ... | None
     line: str
 
     def as_dict(self):
@@ -157,8 +157,10 @@ def route(event, labels, owner, paused):
         if event["verdict"] != "approve":
             return _failed(issue, labels, state, "Inspector findings")
         if "level:host" in labels:
+            # @impl ADR-0026 D10 : ask the owner and switch on auto-merge, only from here
             return _decide(issue, labels, add={"awaiting-merge"}, remove={state},
-                           line="approved, host only: awaiting merge")
+                           start="request-approval",
+                           line="approved, host only: waiting for the owner's approval")
         if "level:on-target" in labels or "level:both" in labels:
             return _decide(issue, labels, add={"needs-bench"}, remove={state},
                            line="approved: bench booked")
@@ -170,7 +172,8 @@ def route(event, labels, owner, paused):
             return _nothing(issue, f"bench result ignored in state {state}")
         if event["conclusion"] == "success":
             return _decide(issue, labels, add={"awaiting-merge"}, remove={state},
-                           line="bench pass: awaiting merge")
+                           start="request-approval",
+                           line="bench pass: waiting for the owner's approval")
         return _failed(issue, labels, state, "bench fail")
 
     if kind == "builder":
@@ -292,7 +295,7 @@ def main(argv=None, gh=run_gh):
     p_settle = sub.add_parser("settle", help="route an agent job's result")
     p_settle.add_argument("--issue", required=True, type=int)
     who = p_settle.add_mutually_exclusive_group(required=True)
-    who.add_argument("--builder", choices=["done", "blocked", "protected", "failed"])
+    who.add_argument("--builder", choices=["done", "blocked", "failed"])
     who.add_argument("--inspector", choices=["approve", "changes", "failed"])
     who.add_argument("--planner", choices=["done", "blocked", "failed"])
     p_settle.add_argument("--mode", default=None, help="the Planner's mode (plan-breakdown, plan-bug)")

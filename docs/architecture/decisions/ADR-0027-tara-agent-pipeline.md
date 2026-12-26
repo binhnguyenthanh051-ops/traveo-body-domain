@@ -115,7 +115,7 @@ authenticity (who it came from).
 |---|---|---|---|---|
 | AS-01 | Source on `main` (firmware C, host tools, tests) | GitHub | I | it becomes the firmware the owner builds and signs (§2 point) |
 | AS-02 | Protected paths: workflows, `.claude/`, `.github/pipeline/`, requirements, ADRs, key files | GitHub, `.github/pipeline/protected-paths.txt` | I | they define what the agents and checks are allowed to do. The key files (`crypto_keystore.c`, `crypto_pubkey_dev.h`) also decide whose signature and whose MAC the ECUs will trust (A-4) |
-| AS-03 | The owner's routing signals: `ready`, `protected-change-approved`, CR text pinned at `ready` | issues and labels | I, Au | the agents act only on these (ADR-0026 D5) |
+| AS-03 | The owner's routing signals: `ready`, the approving review (`owner-approval`), CR text pinned at `ready` | issues, labels and reviews | I, Au | the agents act only on these (ADR-0026 D5) |
 | AS-04 | Release tags and GitHub Releases | GitHub, `Tags_owner_only` | I, Au | a tag says "this commit is the milestone" |
 | AS-05 | Evidence the DoD trusts: `docs/bench/`, traceability report, review records | GitHub | I | a release is judged on it (plan.md rule 11) |
 | AS-06 | `CLAUDE_CODE_OAUTH_TOKEN` | repo secret → each agent job | C, A | model use on the owner's subscription |
@@ -202,11 +202,11 @@ the platforms are already trusted (A-7).
 | Risk | Treatment | Existing controls | New control (→ CR) | Target |
 |---|---|---|---|---|
 | **AP-01** (4) | **reduce** | agents run only on cloud runners (ADR-0026 D1); Builder tool allowlist (D6, stops casual misuse only); agents act only on text you pinned at `ready` (D5) | **CR-T1** run `bench_run.py` under a separate non-admin Windows user with its own token, as design note §13 step 2 planned (today it reads the token from *your* profile). **CR-T2** run host tests of an unmerged agent branch only in CI or in WSL2 with the Claude Code sandbox, never in your Windows session. **Owner actions (W49):** move `password.txt` into a password manager; put a passphrase on the signing key (AS-10) | 3 (feasibility → low) before merge; after merge, see below |
-| **AP-02** (4) | **reduce** | `Owner_approval` (stale approvals dismissed, last push approved); 5 required checks; protected paths cover key files, workflows, `.claude/`, linker scripts; Inspector reviews each PR | **CR-T3** add `docs/bench/` to protected paths, so evidence changes need your label. **CR-T4** a CI check that **warns** on dangerous calls in a diff (eFuse and SFlash writes, key-store functions, `crypto_pubkey_dev.h` includes): a warning, not a gate (owner) | 3 (feasibility → low) |
+| **AP-02** (4) | **reduce** | the required status `owner-approval` (only the owner's review of the last commit; ADR-0026 D9); the other required checks; protected paths, listed for the owner, cover key files, workflows, `.claude/`, linker scripts; Inspector reviews each PR | **CR-T3** add `docs/bench/` to protected paths, so evidence changes need your label. **CR-T4** a CI check that **warns** on dangerous calls in a diff (eFuse and SFlash writes, key-store functions, `crypto_pubkey_dev.h` includes): a warning, not a gate (owner) | 3 (feasibility → low) |
 | AP-03 (2) | retain | D5 label check and `ready` pinning in `cr_queue.py`; Reviewer app comments only; egress `block` (D7) | — | 2 |
 | AP-04 (1) | retain | Builder app has no Workflows permission (D2); protected-paths check; `security-check.yml` negative tests, 8 of 8 on 2026-11-14 | — | 1 |
 | AP-05 (3) | **reduce** | harden-runner and `claude-code-action` pinned to a commit; egress `block` | **CR-T5** pin `actions/checkout` and `actions/setup-python` in `ci.yml` and `release.yml` to a commit, with Dependabot proposing updates | 2 (feasibility → very low) |
-| AP-06 (2) | retain | `.claude/` changes need your label; hooks are never auto-installed | — | 2 |
+| AP-06 (2) | retain | `.claude/` changes are listed and need your approval; hooks are never auto-installed | — | 2 |
 
 **Why AP-01 and AP-02 stay at 3, not lower.** The impact stays *severe* and one human stays the
 last gate. CR-T1…T4 make an attack harder, not impossible. The rest goes into section 8 as
@@ -232,7 +232,7 @@ rather than gates, so it stays cheap and doesn't add a second label.
 
 | Option | For | Against |
 |---|---|---|
-| Diff checks + protected paths (**CR-T3, T4**, chosen) | cheap; T3 uses the label gate you already have, T4 only warns | a pattern list misses what it does not name; a warning can be clicked past |
+| Diff checks + protected paths (**CR-T3, T4**, chosen) | cheap; T3 adds to the list you approve (a label gate until 2026-12-26), T4 only warns | a pattern list misses what it does not name; a warning can be clicked past |
 | A second human reviewer | the textbook fix | there is no second human on this project |
 | A second model review before yours | already half there (Inspector) | the same model family can share a blind spot; it adds trust, not a gate |
 
@@ -256,7 +256,7 @@ what must stay true for that.
 |---|---|---|---|---|---|
 | REQ-SEC-001 | The bench run shall run as a separate non-admin Windows user that cannot read the owner's profile | CG-01 | CR-T1 | structural — negative test as the bench user: reading the owner's `gh` login and SSH key is refused; reading its own token works (control) | not built |
 | REQ-SEC-002 | Host tests of an unmerged agent branch shall run only in CI or in the WSL2 sandbox | CG-01 | CR-T2 | n/a — a rule the owner follows; nothing enforces it | rule only |
-| REQ-SEC-003 | A pull request that changes a key file or `docs/bench/` shall fail until the owner adds `protected-change-approved` | CG-02 | CR-T3 | structural — `test_protected_paths`, and the red `protected-paths` check on such a pull request | key files yes, `docs/bench/` no |
+| REQ-SEC-003 | *(revised 2026-12-26)* A pull request that changes a key file or `docs/bench/` shall list that file in a comment, and an agent's shall not merge without the owner's approving review of its last commit | CG-02 | CR-T3 | structural — `test_protected_paths`, `test_owner_approval`, and the live check in `security-check.yml` | key files yes, `docs/bench/` no |
 | REQ-SEC-004 | CI shall warn on a pull request whose diff adds a listed dangerous call (eFuse or SFlash write, key-store function, `crypto_pubkey_dev.h` include) | CG-02 | CR-T4 | structural — a host test with one bad diff per listed call and one clean diff (control) | not built |
 | REQ-SEC-005 | Every third-party action in every workflow shall be pinned to a full commit hash | CG-03 | CR-T5 | structural — a host test that reads every `uses:` line in `.github/workflows/` | all except `ci.yml` and `release.yml` |
 
@@ -271,7 +271,7 @@ Until then this table is the list of record.
 |---|---|---|---|
 | **CC-01** | AP-03 (2) | an agent acts only on text the owner pinned at `ready` | `test_cr_queue` (an app's `ready`, or an app's edit after `ready`, is skipped) |
 | **CC-02** | AP-04 (1) | the Builder app cannot push to `main`, tag, or change a workflow | `security-check.yml`, run by hand; last run 2026-11-14, 8 of 8 (`docs/bench/2026-11-14/security-check.md`) |
-| **CC-03** | AP-06 (2) | `.claude/` changes need the owner's label, and hooks are never installed automatically | `test_protected_paths` for the label; nothing checks the hooks |
+| **CC-03** | AP-06 (2) | `.claude/` changes are listed and need the owner's approval, and hooks are never installed automatically | `test_protected_paths`, `test_owner_approval`; nothing checks the hooks |
 
 **Two gaps in section 7, found while writing the goals** (2026-12-07)
 
@@ -311,6 +311,9 @@ Until then this table is the list of record.
 - Until REQ-SEC-001 is built, such a run can also reach the owner's profile.
 - TS-04 also names misused App keys and releases, but AP-04 rates only a workflow change. The other
   two have no risk value of their own.
+- **An approval now merges by itself** (ADR-0026 D10, 2026-12-26). The owner's login on the PC, which an
+  unmerged CR's bench run can reach (AP-01) and which Claude Code uses, is therefore worth more to an
+  attacker. REQ-SEC-001 must be built before the first on-target CR runs.
 - **No independent review of this TARA** (owner, 2026-12-13). The planned Claude Chat review was
   dropped to close the analysis on time. Every rating is Claude Code's proposal, reviewed by the
   owner alone: one analyst and one reviewer, both close to the design.

@@ -70,9 +70,10 @@ ADR-0026 says merges, tags, workflow changes and labels are "impossible, not onl
 
 | Guarantee | Enforced by | Observed by |
 |---|---|---|
-| Only I merge | ruleset `Protect_main_branch` (PR + 6 checks, no bypass) and `Owner_approval` (1 approval) | `python host_tools/pipeline_setup.py` (dry run) reports any drift from `.github/pipeline/setup.json`; negative test: `security-check.yml`, the Builder app pushes to `main` → refused |
+| Nothing merges without me | ruleset `Protect_main_branch` (PR + 7 required checks, no bypass), among them the status `owner-approval`: only my review of the last commit turns it green, never an app's (ADR-0026 D9) | `test_owner_approval.py`; `python host_tools/pipeline_setup.py` (dry run) reports any drift from `.github/pipeline/setup.json`; negative tests: `security-check.yml`, the Builder app pushes to `main` → refused, and the Reviewer app approves a pull request → `owner-approval` stays pending |
+| No pull request can post its own approval | jobs that can write run code from the default branch only | `test_approval_workflows.py`, every workflow |
 | Only I (and the release key) tag | ruleset `Tags_owner_only` | same dry run; negative test: `security-check.yml`, the Builder app creates a tag → refused; the deploy key creates and deletes one → allowed |
-| No agent changes a workflow | the Builder app has no Workflows permission; the `protected-paths` check | the app's permission page; `test_protected_paths.py`; `publish` refuses protected paths (`bundle_check.py`, tests); negative test: `security-check.yml`, the Builder app pushes a workflow change → refused |
+| No agent changes a workflow | the Builder app has no Workflows permission | the app's permission page; `publish` reports `blocked` for one (`test_approval_workflows.py`); negative test: `security-check.yml`, the Builder app pushes a workflow change → refused |
 | Only my labels route | the Dispatcher reads who acted; `cr_queue.py` reads who set `ready` last | `test_dispatcher.py` (someone else's label), `test_cr_queue.py`; live: the status line names the actor it ignored |
 | No egress except the list | harden-runner `block`, `.github/pipeline/egress.json` | `test_egress.py`; each run's StepSecurity insights ("Blocked"); live 2026-11-14: `motd.ubuntu.com` refused in the Builder job; negative test: `security-check.yml`, example.com → refused |
 | The OAuth token is not visible to code the agents run | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` on every agent job (the action's best-effort scrub) | `test_egress.py` (the setting); `test_agent_env.py` fails inside a Builder or Inspector run if the token leaks to pytest |
@@ -80,4 +81,6 @@ ADR-0026 says merges, tags, workflow changes and labels are "impossible, not onl
 
 Run the negative tests with `gh workflow run security-check.yml --ref main` (approve the
 `release` environment for the deploy-key job) at setup and at every release (design note
-section 13); record each run in `docs/bench/<date>/`. The fork test needs a second account.
+section 13); record each run in `docs/bench/<date>/`. The approval check leaves a test pull request open:
+approve it to see the status turn green, or run the workflow with `push_to_pr=<n>` after approving to see a
+later push turn it pending again. The fork test needs a second account.

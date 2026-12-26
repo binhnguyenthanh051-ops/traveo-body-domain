@@ -1,6 +1,6 @@
 # ADR-0026: Agent runtime — GitHub Actions, two GitHub Apps, rules the platform enforces
 
-**Status:** accepted · 2026-11-14 (proposed 2026-11-13) · **amendment D9–D13 proposed 2026-12-26** · build step 4 of [the agent pipeline](../../design/agent-pipeline.md)
+**Status:** accepted · 2026-11-14 (proposed 2026-11-13) · **amendment D9–D13 accepted 2026-12-26** (D9–D11 built in PR 2, D12–D13 follow in PR 3) · build step 4 of [the agent pipeline](../../design/agent-pipeline.md)
 
 **Summary.** The pipeline's agents run as GitHub Actions jobs with `claude-code-action`, and
 act on GitHub as two GitHub Apps of their own, never as the owner. That separate identity is
@@ -64,7 +64,7 @@ Release. It is simpler, but then the tag exists before the checks pass.
 
 ### D5. A label counts only when the owner added it
 
-An app token can add `ready` or `protected-change-approved`. So `host_tools/cr_queue.py` reads
+An app token can add `ready` (or, until D11, `protected-change-approved`). So `host_tools/cr_queue.py` reads
 the issue timeline: the Builder takes an issue only when the owner added `ready` last, and the
 `protected-paths` check accepts the approval label only when the owner added it last.
 
@@ -102,7 +102,7 @@ Agent jobs on pull request events (from step 5) start only when
 `head_repository.full_name == github.repository`, and never use `pull_request_target`.
 `workflow_run`, which runs with secrets even for fork PRs, gets the same check.
 
-## 2b. Amendment: approve instead of labels (proposed 2026-12-26)
+## 2b. Amendment: approve instead of labels (accepted 2026-12-26)
 
 **Goal (owner):** my only clicks are **Approve** on an agent's pull request and **Merge** on my own.
 D9 to D11 are built in PR 2, D12 and D13 in PR 3. After that the pipeline is frozen until Phase 2
@@ -123,7 +123,12 @@ A small workflow computes one commit status, `owner-approval`, on the head commi
 - It runs on `pull_request` and `pull_request_review`. Its code comes from the default branch.
 - **Why a status and not a normal check:** those two events would create two checks with the same name
   on one commit, and the old red one can keep blocking after the review. For a status, the latest one
-  per name wins.
+  per name wins. The job that posts it has another name (`post-status`): when a check and a status share
+  a name, GitHub wants both to pass.
+- **Who pushed** comes from GitHub's push history, not from the commit's author, which anyone can write.
+- **No job that can write runs code from the pull request.** CI's `bench-gate` did: it ran the pull
+  request's own script with `statuses: write`, so an agent's pull request could have posted a green
+  `owner-approval` for itself (F-024). `test_approval_workflows.py` now checks every workflow for this.
 
 **`Owner_approval` (D4) drops to 0 required approvals.** GitHub's rule counts any approval, also an
 app's, and it cannot be met on the owner's own pull request, which is why each of those needs a bypass
@@ -134,7 +139,8 @@ stays, as a second layer.
 
 When a CR reaches `awaiting-merge`, a scripted job with the Builder App token asks the owner for a review
 and switches on GitHub's auto-merge (rebase). GitHub merges once every required check is green. An early
-approval is safe: auto-merge is only on after the Inspector's *approve* and, if needed, the bench.
+approval is safe: auto-merge is only on after the Inspector's *approve* and, if needed, the bench. A
+rework push switches it off again.
 
 - **Not the `GITHUB_TOKEN`:** a merge made with it starts no workflow, so the CR would never be `done`.
 - **"Branch must be up to date" is switched off.** With it on, every merge to `main` in between would
@@ -232,8 +238,9 @@ that is `waiting-for-me` (row 11).
 | V5 | the owner's own docs pull request | green, one click on Merge, no bypass |
 | V6 | the merge of V2 | starts the Dispatcher (row 13) |
 
-V1 to V4 become part of `security-check.yml`, except the owner's click. The status is made required only
-after V1 to V3 have passed.
+V1 and V3 are in `security-check.yml` (job `app-approval-refused`); V4 is a unit test, and is tried live
+once. The status is made required, and the other settings of D9 and D10 are applied, only after V1 to V3
+have passed (`pipeline_setup.py --apply`). Until then the old one-approval rule still holds.
 
 ### Alternatives
 

@@ -46,6 +46,9 @@
       "api.anthropic.com:443", "claude.ai:443", "downloads.claude.ai:443",
       "registry.npmjs.org:443", "release-assets.githubusercontent.com:443"
     ],
-    "challenger.yml post": ["api.github.com:443"]
+    "challenger.yml post": ["api.github.com:443"],
+    "approval.yml request": ["api.github.com:443"],
+    "owner-approval.yml post-status": ["github.com:443", "api.github.com:443"],
+    "protected-paths.yml protected-paths": ["github.com:443", "api.github.com:443"]
   }
 }
