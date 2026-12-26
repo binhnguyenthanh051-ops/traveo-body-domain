@@ -74,9 +74,9 @@ def test_state_labels_are_the_nine_board_columns_in_order():
     assert states == STATE_LABELS
 
 
-def test_protected_change_label_is_defined():
-    names = {l["name"] for l in real_config()["labels"]}
-    assert "protected-change-approved" in names
+def test_the_protected_change_label_is_gone():
+    # ADR-0026 D11: the owner's approval replaces it.
+    assert "protected-change-approved" not in {l["name"] for l in real_config()["labels"]}
 
 
 def test_level_and_round_labels_are_defined_for_the_dispatcher():
@@ -221,7 +221,7 @@ def test_plan_leaves_the_due_date_alone_when_the_config_sets_none():
 
 # Design note section 5 and build step 2: tests, traceability and protected paths.
 REQUIRED_CHECKS = ["host-build-test", "static-analysis", "python-tools",
-                   "traceability", "protected-paths", "bench"]
+                   "traceability", "protected-paths", "bench", "owner-approval"]
 
 
 def ruleset(checks, name="Protect_main_branch", rid=7):
@@ -247,7 +247,54 @@ def test_every_required_check_is_a_job_in_a_pull_request_workflow():
         if "pull_request" in text:
             jobs |= set(re.findall(r"^  ([a-z][a-z0-9-]*):\s*$", text, re.M))
     any_source = set(real_config()["ruleset"].get("any_source_checks", []))
-    assert set(real_config()["ruleset"]["required_checks"]) - any_source <= jobs
+    statuses = any_source | {"owner-approval"}      # posted as a commit status, not a job
+    assert set(real_config()["ruleset"]["required_checks"]) - statuses <= jobs
+
+
+# @test ADR-0026 D9 : only GitHub Actions may post owner-approval
+def test_owner_approval_counts_only_from_github_actions():
+    config = real_config()["ruleset"]
+    rules = pipeline_setup.ruleset_rules(ruleset(["bench"]), config["required_checks"],
+                                         any_source=config["any_source_checks"])
+    checks = next(r for r in rules if r["type"] == "required_status_checks")["parameters"]
+    assert {"context": "owner-approval", "integration_id": 15368} in checks["required_status_checks"]
+
+
+def test_a_branch_may_be_behind_main():
+    # ADR-0026 D10: an update commit would cost the owner a second approval.
+    assert real_config()["ruleset"]["strict"] is False
+
+
+@pytest.mark.parametrize("strict,op", [(True, "keep"), (False, "update")])
+def test_plan_compares_the_strict_setting(strict, op):
+    wanted = {"name": "Protect_main_branch", "required_checks": ["a"], "strict": strict}
+    assert pipeline_setup.plan_ruleset(wanted, ruleset(["a"])).op == op
+
+
+def test_new_rules_set_the_strict_setting():
+    rules = pipeline_setup.ruleset_rules(ruleset(["a"]), ["a"], strict=False)
+    checks = next(r for r in rules if r["type"] == "required_status_checks")["parameters"]
+    assert checks["strict_required_status_checks_policy"] is False
+
+
+def test_auto_merge_is_on_in_the_real_config():
+    assert real_config()["repository"] == {"allow_auto_merge": True}
+
+
+@pytest.mark.parametrize("have,op", [(True, "keep"), (False, "update")])
+def test_plan_compares_the_repository_settings(have, op):
+    action = pipeline_setup.plan_repository({"allow_auto_merge": True}, {"allow_auto_merge": have})
+    assert (action.kind, action.op) == ("repository", op)
+
+
+def test_apply_changes_only_the_listed_repository_settings():
+    gh = FakeGh()
+    action = pipeline_setup.Action("repository", "update", "allow_auto_merge")
+    pipeline_setup.apply([action], {"labels": [], "milestones": [],
+                                    "repository": {"allow_auto_merge": True}}, gh)
+    (call,) = gh.writes()
+    assert "PATCH" in call and call[-1] == "repos/{owner}/{repo}"
+    assert json.loads(gh.stdin[0]) == {"allow_auto_merge": True}
 
 
 def test_bench_is_a_commit_status_from_any_source():
@@ -396,13 +443,15 @@ def managed(name):
     return next(r for r in real_config()["managed_rulesets"] if r["name"] == name)
 
 
-def test_main_needs_one_approval_and_only_the_owner_bypasses_it_through_a_pr():
+def test_githubs_own_approval_rule_counts_nothing_any_more():
+    # ADR-0026 D9: it counts an app's approval and blocks the owner's own pull requests, so the
+    # required status owner-approval replaces it. A pull request is still needed.
     r = managed("Owner_approval")
-    assert r["target"] == "branch"
     assert r["conditions"]["ref_name"]["include"] == ["~DEFAULT_BRANCH"]
     (rule,) = r["rules"]
     assert rule["type"] == "pull_request"
-    assert rule["parameters"]["required_approving_review_count"] == 1
+    assert rule["parameters"]["required_approving_review_count"] == 0
+    assert rule["parameters"]["require_last_push_approval"] is False
     assert r["bypass_actors"] == [dict(ADMIN, bypass_mode="pull_request")]
 
 
