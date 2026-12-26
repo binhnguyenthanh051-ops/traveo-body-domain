@@ -443,3 +443,78 @@ def test_main_settle_passes_the_planner_mode(tmp_path, capsys):
                           "plan-breakdown", "--owner", OWNER], gh=Gh())
     assert rc == 0
     assert '"start": "challenge-breakdown"' in capsys.readouterr().out
+
+
+# --- row 21: the owner opens a pull request that changes an ADR or a design note ----------
+
+ADR_PR = {"kind": "opened", "issue": 81, "actor": OWNER, "same_repo": True, "draft": False,
+          "design": True}
+
+
+def test_row21_opening_a_design_pull_request_starts_the_challenger():
+    d = route(ADR_PR)
+    assert (d.issue, d.start, d.add, d.remove) == (81, "challenge-design", [], [])
+
+
+@pytest.mark.parametrize("change", [{"design": False}, {"actor": "builder-github-app[bot]"},
+                                    {"same_repo": False}, {"draft": True}])
+def test_row21_any_other_pull_request_starts_nothing(change):
+    assert route({**ADR_PR, **change}).start is None
+
+
+def test_row21_while_paused_starts_nothing():
+    assert route(ADR_PR, paused=True).start is None
+
+
+@pytest.mark.parametrize("action", ["opened", "ready_for_review"])
+def test_facts_an_opened_pull_request(action):
+    payload = {"action": action, "number": 81, "sender": {"login": OWNER}, "repository": REPO,
+               "pull_request": {"draft": False, "merged": False,
+                                "head": {"ref": "docs/adr", "repo": REPO}}}
+    assert dispatcher.facts("pull_request", payload) == {
+        "kind": "opened", "issue": 81, "actor": OWNER, "same_repo": True, "draft": False}
+
+
+@pytest.mark.parametrize("path,expected", [
+    ("docs/architecture/decisions/ADR-0028-nvm-redundant-block.md", True),
+    ("docs/design/agent-pipeline.md", True),
+    ("docs/architecture/overview.md", False),
+    ("docs/requirements/nvm.md", False),
+    ("docs/project/phase-2.md", False),
+    ("shared/docs/design/x.md", False),
+])
+def test_which_files_are_design_documents(path, expected):
+    assert dispatcher.changes_design([{"filename": path, "status": "modified"}]) is expected
+
+
+def test_a_deleted_design_document_is_nothing_to_challenge():
+    gone = {"filename": "docs/design/old.md", "status": "removed"}
+    assert dispatcher.changes_design([gone]) is False
+
+
+def opened_main(tmp_path, capsys, actor, files):
+    event = tmp_path / "e.json"
+    event.write_text(json.dumps({
+        "action": "opened", "number": 81, "sender": {"login": actor}, "repository": REPO,
+        "pull_request": {"draft": False, "head": {"ref": "docs/adr", "repo": REPO}}}),
+        encoding="utf-8")
+    calls = []
+
+    def gh(args, stdin=None):
+        calls.append(args)
+        return json.dumps(files) if "files" in args[-1] else "[]"
+    dispatcher.main(["decide", "--event-name", "pull_request", "--event-path", str(event),
+                     "--owner", OWNER], gh=gh)
+    return json.loads(capsys.readouterr().out), calls
+
+
+def test_main_reads_the_changed_files_of_the_owners_pull_request(tmp_path, capsys):
+    adr = [{"filename": "docs/architecture/decisions/ADR-0028-x.md", "status": "added"}]
+    d, _ = opened_main(tmp_path, capsys, OWNER, adr)
+    assert d["start"] == "challenge-design"
+
+
+def test_main_does_not_ask_for_the_files_of_someone_elses_pull_request(tmp_path, capsys):
+    d, calls = opened_main(tmp_path, capsys, "stranger", [])
+    assert d["start"] is None
+    assert not any("files" in a[-1] for a in calls)

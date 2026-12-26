@@ -54,8 +54,8 @@ def egress():
 
 
 def test_the_agent_workflows_have_runner_jobs():
-    # Guard for the parser: 12 jobs in five workflows (settle-rework added 2026-11-14).
-    assert len(runner_jobs()) == 12
+    # Guard for the parser: 13 jobs in five workflows (report-failure added 2026-12-26).
+    assert len(runner_jobs()) == 13
 
 
 # @test ADR-0026 D7 : every agent job blocks egress except its measured hosts

@@ -128,3 +128,40 @@ def test_every_dispatcher_call_reads_the_pause_switch():
 @pytest.mark.parametrize("name", ["builder.yml", "inspector.yml", "planner.yml", "challenger.yml"])
 def test_the_action_is_pinned_to_a_commit(name):
     assert action_steps(name), f"{name}: claude-code-action not pinned to a 40-hex commit"
+
+
+# --- F-023: the challenge label on a pull request ----------------------------------------
+
+def dispatcher_job(job):
+    text = (WORKFLOWS / "dispatcher.yml").read_text(encoding="utf-8").replace("\r\n", "\n")
+    text = text[text.index("\njobs:\n"):]
+    return re.search(r"^  " + re.escape(job) + r":\n(.*?)(?=^  \S|\Z)", text, re.M | re.S).group(1)
+
+
+@pytest.mark.parametrize("job", ["route", "report-failure"])
+def test_jobs_that_write_on_pull_requests_have_the_permission(job):
+    # `issues: write` does not cover a pull request: removing `challenge` from one failed.
+    text = dispatcher_job(job)
+    assert "      issues: write" in text and "      pull-requests: write" in text
+    assert "      contents: read" in text
+
+
+def test_no_agent_job_gained_a_write_permission():
+    for job in ("builder", "inspector", "planner", "challenger-design", "challenger-breakdown",
+                "builder-rework"):
+        assert ": write" not in dispatcher_job(job), job
+
+
+def test_the_dispatcher_hears_an_opened_pull_request():
+    text = (WORKFLOWS / "dispatcher.yml").read_text(encoding="utf-8")
+    types = re.search(r"  pull_request:\s+types: \[([^\]]+)\]", text).group(1)
+    assert {t.strip() for t in types.split(",")} == {"opened", "ready_for_review", "closed",
+                                                     "labeled"}
+
+
+def test_report_failure_waits_for_every_agent_and_runs_only_on_a_failure():
+    assert set(job_needs("report-failure")) == set(job_needs("status"))
+    condition = re.search(r"^    if: (.+)$", dispatcher_job("report-failure"), re.M).group(1)
+    assert condition.startswith("always()")
+    for word in ('"failure"', '"cancelled"', '"failed"'):
+        assert word in condition

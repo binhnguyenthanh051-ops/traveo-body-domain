@@ -45,3 +45,16 @@ def test_a_line_cannot_inject_another_output(tmp_path, capsys):
     gh = FakeGh()
     dispatch_apply.main([decision(tmp_path, line="a\nstart=build")], gh=gh)
     assert capsys.readouterr().out.splitlines()[-1] == "line=a start=build"
+
+
+def test_a_failed_gh_call_shows_githubs_own_message(monkeypatch, capsys):
+    # F-023: the log said only "exit status 1", so the missing permission had to be guessed.
+    import subprocess
+    import pytest
+
+    def fail(*a, **k):
+        raise subprocess.CalledProcessError(1, ["gh"], stderr="Resource not accessible")
+    monkeypatch.setattr(dispatch_apply.subprocess, "run", fail)
+    with pytest.raises(subprocess.CalledProcessError):
+        dispatch_apply.run_gh(["issue", "edit", "81"])
+    assert "Resource not accessible" in capsys.readouterr().err
