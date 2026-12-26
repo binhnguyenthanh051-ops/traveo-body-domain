@@ -1,10 +1,10 @@
 # NVM requirements — `REQ-NVM-001..011`
 
-**Status:** draft for the owner's review (2026-12-26). Scope: **Phase 2 step 1a**, one redundant block
+**Status:** accepted by the owner with ADR-0028 (2026-12-26). Scope: **Phase 2 step 1a**, one redundant block
 that survives power loss (`docs/project/phase-2.md`).
 
 Normative requirements for the NVM in `shared/eeprom_emu`, the common package both nodes use.
-"shall" is normative. The design is ADR-0028 (proposed). "Rule" and "decision" below
+"shall" is normative. The design is ADR-0028. "Rule" and "decision" below
 mean `phase-2.md` section 7.
 
 **On silicon** and **Observed by** follow the rules in `secoc.md`. Step 1a is scored on the host. The

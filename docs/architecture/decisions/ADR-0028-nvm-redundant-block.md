@@ -1,6 +1,6 @@
 # ADR-0028: NVM — one redundant block in work flash, after AUTOSAR Fee and NvM (Phase 2, step 1a)
 
-**Status:** proposed · **Date:** 2026-12-26 · revised the same day after the Challenger's two reports on #81
+**Status:** accepted (owner, 2026-12-26) · **Date:** 2026-12-26 · revised the same day after the Challenger's two reports on #81
 
 > Owns the design of the NVM in `shared/eeprom_emu`: what a copy looks like in flash, how a write
 > survives a power loss, what a read reports, and how the work is split into steps. It covers **one**
