@@ -121,10 +121,10 @@ FRESH_STORE_TEST := shared/secoc/tests/test_freshness_store.c
 # --- secoc_store (M5B): the work-flash backing of the freshness-store port
 # (ADR-0024). Links the real secoc_freshness.c so the brown-out test drives the
 # actual sender boot path over the store. ---
-SECOC_STORE_INC  := -Ishared/secoc_store/include -Ishared/secoc_store/tests \
+SECOC_STORE_INC  := -Ishared/secoc_store/include -Ishared/hal/tests \
                     -Ishared/secoc/include -Ishared/hal/include
 SECOC_STORE_SRC  := shared/secoc_store/src/secoc_store.c shared/secoc/src/secoc_freshness.c \
-                    shared/secoc_store/tests/wflash_fake.c
+                    shared/hal/tests/wflash_fake.c
 SECOC_STORE_TEST := shared/secoc_store/tests/test_secoc_store.c
 
 # The composed RX verdict seam (ADR-0023 D11): MAC + freshness + accept with the
