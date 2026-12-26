@@ -165,3 +165,21 @@ def test_report_failure_waits_for_every_agent_and_runs_only_on_a_failure():
     assert condition.startswith("always()")
     for word in ('"failure"', '"cancelled"', '"failed"'):
         assert word in condition
+
+
+# --- F-025: the prompt's end marker ------------------------------------------------------
+
+@pytest.mark.parametrize("name", ["builder.yml", "inspector.yml", "planner.yml", "challenger.yml"])
+def test_the_prompts_end_marker_starts_on_its_own_line(name):
+    text = (WORKFLOWS / name).read_text(encoding="utf-8")
+    assert re.search(r'cat "\$RUNNER_TEMP/prompt\.md"; echo; echo "\$delim"', text)
+
+
+def test_no_workflow_cuts_a_diff_by_bytes():
+    for path in WORKFLOWS.glob("*.yml"):
+        assert "head -c" not in path.read_text(encoding="utf-8"), path.name
+
+
+def test_the_challenger_gets_the_selected_diff():
+    text = (WORKFLOWS / "challenger.yml").read_text(encoding="utf-8")
+    assert "gh pr diff" in text and "host_tools/diff_material.py --limit 60000" in text
