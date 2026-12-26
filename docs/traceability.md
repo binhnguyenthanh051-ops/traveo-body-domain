@@ -175,4 +175,4 @@ opportunistically (`docs/traceability-convention.md` §6).
 | ADR-0025 | Static stack analysis with stack_bound (W46) | proposed | 0 | 0 |  |
 | ADR-0026 | Agent runtime — GitHub Actions, two GitHub Apps, rules the platform enforces | accepted | 10 | 20 |  |
 | ADR-0027 | TARA of the agent pipeline and its path to the ECUs | accepted | 0 | 0 | no test tag |
-| ADR-0028 | NVM — one redundant block in work flash, after AUTOSAR Fee and NvM (Phase 2, step 1a) | proposed | 0 | 1 |  |
+| ADR-0028 | NVM — one redundant block in work flash, after AUTOSAR Fee and NvM (Phase 2, step 1a) | accepted | 0 | 1 |  |
