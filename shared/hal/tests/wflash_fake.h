@@ -1,6 +1,7 @@
 /*
- * wflash_fake.h — host fake of TRAVEO T2G work flash for the freshness store
- * (ADR-0024). Models what the store's power-loss argument depends on:
+ * wflash_fake.h — host fake of TRAVEO T2G work flash, for the freshness store
+ * (ADR-0024) and the NVM (ADR-0028). Models what their power-loss arguments
+ * depend on:
  *
  *   - word states: ERASED, PROGRAMMED, TORN (32-bit program unit, TRM §9)
  *   - no reprogramming a word without erasing its sector (counted as a violation)
