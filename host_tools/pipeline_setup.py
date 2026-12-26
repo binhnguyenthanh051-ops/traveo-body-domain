@@ -10,7 +10,8 @@ differs. It changes GitHub only with --apply.
 
 It only creates and updates. A label or milestone that is not in the file is left alone,
 and nothing is ever deleted, so a second run after --apply reports "nothing to do".
-For the ruleset on main it changes only the list of required checks, and it never creates
+For the ruleset on main it changes only the required checks (the list, and whether a branch must
+be up to date), and it never creates
 a ruleset: the other rules (pull request, no force push, linear history) are the owner's.
 
 It talks to GitHub through the `gh` CLI, in the repository of the current directory.
@@ -129,7 +130,10 @@ def plan_ruleset(wanted, existing):
         return Action("ruleset", "has-bypass", wanted["name"], existing["id"])
     have = {check["context"] for check in _checks_rule(existing["rules"])
             .get("parameters", {}).get("required_status_checks", [])}
-    op = "keep" if have == set(wanted["required_checks"]) else "update"
+    strict = _checks_rule(existing["rules"]).get("parameters", {}).get(
+        "strict_required_status_checks_policy")
+    same = have == set(wanted["required_checks"]) and wanted.get("strict", strict) == strict
+    op = "keep" if same else "update"
     return Action("ruleset", op, wanted["name"], existing["id"])
 
 
@@ -220,9 +224,10 @@ def _checks_rule(rules):
     return next((rule for rule in rules if rule["type"] == "required_status_checks"), {})
 
 
-def ruleset_rules(existing, checks, any_source=()):
-    """The ruleset's rules with only the list of required checks replaced. A check in
-    `any_source` is a commit status any token may post (no integration id)."""
+def ruleset_rules(existing, checks, any_source=(), strict=None):
+    """The ruleset's rules with only the required checks replaced: their list, and `strict` (the
+    branch must be up to date) when it is given. A check in `any_source` is a commit status any
+    token may post (no integration id)."""
     rules = copy.deepcopy(existing["rules"])
     rule = _checks_rule(rules)
     if not rule:
@@ -234,7 +239,15 @@ def ruleset_rules(existing, checks, any_source=()):
     rule["parameters"]["required_status_checks"] = [
         {"context": check} if check in any_source else {"context": check, "integration_id": app}
         for check in checks]
+    if strict is not None:
+        rule["parameters"]["strict_required_status_checks_policy"] = strict
     return rules
+
+
+def plan_repository(wanted, existing):
+    """The few repository settings the pipeline needs (ADR-0026 D10: auto-merge)."""
+    same = all(existing.get(key) == value for key, value in wanted.items())
+    return Action("repository", "keep" if same else "update", ", ".join(wanted))
 
 
 def read_ruleset(gh, name):
@@ -262,7 +275,10 @@ def apply(actions, config, gh, ruleset=None, env_branches=None, owner=None):
     for action in actions:
         if action.op == "keep":
             continue
-        if action.kind == "environment":
+        if action.kind == "repository":
+            gh(["api", "--method", "PATCH", "--input", "-", "repos/{owner}/{repo}"],
+               stdin=json.dumps(config["repository"]))
+        elif action.kind == "environment":
             spec = environments[action.name]
             ids = [json.loads(gh(["api", f"users/{login}"]))["id"]
                    for login in _reviewers(spec, owner)]
@@ -287,7 +303,8 @@ def apply(actions, config, gh, ruleset=None, env_branches=None, owner=None):
                    stdin=body)
         elif action.kind == "ruleset":
             rules = ruleset_rules(ruleset, config["ruleset"]["required_checks"],
-                                  config["ruleset"].get("any_source_checks", []))
+                                  config["ruleset"].get("any_source_checks", []),
+                                  config["ruleset"].get("strict"))
             # GitHub refuses "parameters": null, which its own GET returns for simple rules.
             rules = [{k: v for k, v in rule.items() if v is not None} for rule in rules]
             gh(["api", "--method", "PUT", "--input", "-", f"{RULESETS_API}/{action.number}"],
@@ -337,6 +354,9 @@ def main(argv=None, gh=run_gh):
         labels, milestones = read_github(gh)
         actions = (plan_labels(config["labels"], labels)
                    + plan_milestones(config["milestones"], milestones))
+        if config.get("repository"):
+            actions.append(plan_repository(config["repository"],
+                                           json.loads(gh(["api", "repos/{owner}/{repo}"]))))
         ruleset = None
         if "ruleset" in config:
             ruleset = read_ruleset(gh, config["ruleset"]["name"])

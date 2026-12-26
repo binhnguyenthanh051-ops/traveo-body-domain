@@ -26,11 +26,12 @@ def jobs():
 
 def test_it_runs_only_by_hand():
     on = text().split("\non:\n", 1)[1].split("\n\n", 1)[0]
-    assert on.strip() == "workflow_dispatch:"
+    assert re.findall(r"^  (\S+):", on, re.M) == ["workflow_dispatch"]
     assert "permissions: {}" in text()
 
 
-@pytest.mark.parametrize("job", ["app-refused", "egress-refused", "deploy-key-tag"])
+@pytest.mark.parametrize("job", ["app-refused", "app-approval-refused", "egress-refused",
+                                 "deploy-key-tag"])
 def test_every_job_runs_from_main_only_and_blocks_egress(job):
     block = jobs()[job]
     assert "if: github.ref == 'refs/heads/main'" in block
@@ -48,6 +49,15 @@ def test_the_builder_app_is_refused_main_a_tag_and_a_workflow_change():
     assert 'refused "Builder app pushes a workflow change"' in block
     # the control: the same token may push an ordinary branch
     assert 'allowed "Builder app pushes an ordinary branch (control)"' in block
+
+
+# @test ADR-0026 D9 : live, an app approves and the status must stay pending (run by hand)
+def test_an_app_approval_and_a_later_push_must_leave_the_status_pending():
+    block = jobs()["app-approval-refused"]
+    assert "GH_TOKEN=$REVIEWER gh api" in block and "event=APPROVE" in block
+    assert 'if [ "$state" != pending ]' in block
+    assert "state=missing" in block          # the control: no status at all is a failure
+    assert "security-check/approval-*" in block      # push_to_pr only touches a test pull request
 
 
 def test_egress_to_an_unlisted_host_is_refused():

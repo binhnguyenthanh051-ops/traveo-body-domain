@@ -78,7 +78,12 @@ jobs:
       issues: read
       statuses: write
     steps:
-      - uses: actions/checkout@v4
+      # Default branch only (F-024): this job can post a commit status, so with the pull request's
+      # own copy of the script it could post `owner-approval` for itself.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -86,4 +91,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: python host_tools/bench_gate.py --branch "${{ github.head_ref }}" --sha "${{ github.event.pull_request.head.sha }}"
+          BRANCH: ${{ github.head_ref }}      # never into the script text: a branch name is input
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: python host_tools/bench_gate.py --branch "$BRANCH" --sha "$SHA"

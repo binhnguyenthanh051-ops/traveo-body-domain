@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The Builder's work queue, and the "did the owner set this label" check.
+"""The Builder's work queue, and the "is the text still the approved one" check.
 
     python host_tools/cr_queue.py pick --owner <login>
-    python host_tools/cr_queue.py label-by-owner --owner <login> --issue <n> --label <name>
+    python host_tools/cr_queue.py text-unchanged --owner <login> --issue <n>
 
 `pick` prints JSON for the workflow: {"issue": <number or null>, "skipped": [[n, reason]]}.
 It takes the oldest open issue labelled `ready` that is agent-ready by its metadata
@@ -10,9 +10,9 @@ It takes the oldest open issue labelled `ready` that is agent-ready by its metad
 `ready` added by the owner. It reads labels, authors and timelines, never issue text: an empty
 form field is the Builder's to report, as `blocked`. It only reads GitHub.
 
-`label-by-owner` exits 0 when the label is on the issue (or pull request) and the owner
-added it last, 1 otherwise. An app token can add labels, so the presence of a label is not
-the owner's approval; its timeline is (ADR-0026).
+`text-unchanged` exits 0 when no one but the owner edited the issue since the owner's `ready`.
+An app token can add labels, so the presence of `ready` is not the owner's approval; its
+timeline is (ADR-0026).
 
 Both talk to GitHub through the `gh` CLI, in the repository of the current directory.
 """
@@ -123,10 +123,6 @@ def main(argv=None, gh=run_gh):
     p_pick = sub.add_parser("pick", help="print the CR the Builder takes next, as JSON")
     p_pick.add_argument("--owner", required=True, help="the owner's GitHub login")
     p_pick.add_argument("--planner", default=None, help="the Planner app's login (<slug>[bot])")
-    p_label = sub.add_parser("label-by-owner", help="exit 0 if the owner added the label")
-    p_label.add_argument("--owner", required=True)
-    p_label.add_argument("--issue", required=True, type=int)
-    p_label.add_argument("--label", required=True)
     p_text = sub.add_parser("text-unchanged",
                             help="exit 0 if no one but the owner edited the issue since ready")
     p_text.add_argument("--owner", required=True)
@@ -138,22 +134,12 @@ def main(argv=None, gh=run_gh):
         print(json.dumps({"issue": number, "skipped": [list(s) for s in skipped]}))
         return 0
 
-    if args.command == "text-unchanged":
-        edits = edited_after_ready(timeline(gh, args.issue), content_edits(gh, args.issue),
-                                   args.owner)
-        if not edits:
-            print(f"OK: #{args.issue} is unchanged since the owner's ready.")
-            return 0
-        print(f"FAIL: #{args.issue} was edited after the owner's ready: " +
-              ", ".join(f"{what} by {who}" for who, what in edits))
-        return 1
-
-    who = last_labeler(timeline(gh, args.issue), args.label)
-    if who == args.owner:
-        print(f"OK: '{args.label}' on #{args.issue} was added by the owner.")
+    edits = edited_after_ready(timeline(gh, args.issue), content_edits(gh, args.issue), args.owner)
+    if not edits:
+        print(f"OK: #{args.issue} is unchanged since the owner's ready.")
         return 0
-    print(f"FAIL: '{args.label}' on #{args.issue} was " +
-          (f"added by {who}, not the owner." if who else "not added (or was removed)."))
+    print(f"FAIL: #{args.issue} was edited after the owner's ready: " +
+          ", ".join(f"{what} by {who}" for who, what in edits))
     return 1
 
 

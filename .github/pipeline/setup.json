@@ -14,8 +14,6 @@
     { "name": "cr",  "kind": "type", "color": "1d76db", "description": "Change request: one unit of work for the agent pipeline" },
     { "name": "bug", "kind": "type", "color": "d73a4a", "description": "Something isn't working" },
 
-    { "name": "protected-change-approved", "kind": "control", "color": "e99695", "description": "Owner only: this pull request may touch a protected path" },
-
     { "name": "level:host",      "kind": "control", "color": "bfdadc", "description": "Test level host: set by the owner with ready (the Dispatcher reads labels, not text)" },
     { "name": "level:on-target", "kind": "control", "color": "bfdadc", "description": "Test level on-target: approval books the bench" },
     { "name": "level:both",      "kind": "control", "color": "bfdadc", "description": "Test level host and on-target: approval books the bench" },
@@ -29,25 +27,27 @@
     { "name": "planned",        "kind": "control", "color": "0e8a16", "description": "The Planner's drafts are listed on this issue: the owner reviews them (gate 1b)" },
     { "name": "challenge",      "kind": "control", "color": "f9d0c4", "description": "Owner only: the Challenger reviews this PR's or issue's ADR or design note (advice only)" }
   ],
+  "repository": { "allow_auto_merge": true },
   "ruleset": {
-    "_comment": "The existing ruleset on main (pull request, no force push, linear history). This tool only sets its required checks: tests, traceability and protected paths (design note section 5, build step 2).",
+    "_comment": "owner-approval is a commit status only GitHub Actions may post (ADR-0026 D9). strict false: a branch may be behind main, because an update commit would cost a second approval (D10). The existing ruleset on main (pull request, no force push, linear history). This tool only sets its required checks: tests, traceability and protected paths (design note section 5, build step 2).",
     "name": "Protect_main_branch",
-    "required_checks": ["host-build-test", "static-analysis", "python-tools", "traceability", "protected-paths", "bench"],
-    "any_source_checks": ["bench"]
+    "required_checks": ["host-build-test", "static-analysis", "python-tools", "traceability", "protected-paths", "bench", "owner-approval"],
+    "any_source_checks": ["bench"],
+    "strict": false
   },
   "managed_rulesets": [
     {
-      "_comment": "ADR-0026: every change to main needs one approval. Only the owner (repository admin) may skip it, and only through a pull request merge; the checks ruleset above still applies to them.",
+      "_comment": "ADR-0026 D9: every change to main needs a pull request. GitHub counts any approval here, also an app's, so the count is 0 and the required status owner-approval decides instead.",
       "name": "Owner_approval",
       "target": "branch",
       "enforcement": "active",
       "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
       "rules": [
         { "type": "pull_request", "parameters": {
-            "required_approving_review_count": 1,
-            "dismiss_stale_reviews_on_push": true,
+            "required_approving_review_count": 0,
+            "dismiss_stale_reviews_on_push": false,
             "require_code_owner_review": false,
-            "require_last_push_approval": true,
+            "require_last_push_approval": false,
             "required_review_thread_resolution": false } }
       ],
       "bypass_actors": [

@@ -90,6 +90,14 @@ Toolchain: Infineon ModusToolbox for firmware. GCC for host-side tests.
 - Challenge my decisions when you see a problem; don't just agree.
 - When you write code, prefer a matching host test in the module's `tests/` folder.
 
+## Pull requests: the owner's clicks are the owner's
+
+- The owner's only gates are **Approve** (an agent's pull request) and **Merge** (their own). See
+  ADR-0026 D9 to D13.
+- `gh` on this PC is logged in as the owner, so GitHub cannot tell Claude Code's click from theirs.
+  **Never approve or merge a pull request, and never add `ready`, `rework` or `challenge`**, unless the
+  owner asks for that one, by number, in chat.
+
 ## Quality gate (Stop hook)
 
 - The Stop hook (`tools/hooks/stop_gate.sh`, brief Q1) runs the host gate, `make test && make lint`, whenever a turn changed C, header, Makefile or test files; Claude cannot hand back while it is red (max 3 blocks, then it says so).

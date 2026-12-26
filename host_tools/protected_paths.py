@@ -1,25 +1,28 @@
 #!/usr/bin/env python3
-"""Fail when a change touches a protected path (docs/design/agent-pipeline.md section 7).
+"""List the protected paths a change touches (docs/design/agent-pipeline.md section 7).
 
-    python host_tools/protected_paths.py --changed changed.txt [--approved]
+    python host_tools/protected_paths.py --changed changed.txt [--pr <n>]
 
 `changed.txt` lists the changed files, one per line; for a renamed file, list both names.
-`--approved` means the owner added the label `protected-change-approved`.
+With `--pr`, the list is also one comment on that pull request, updated on every push.
 
-Exit code: 0 = no protected path, or approved; 1 = a protected path without approval;
-2 = no changed files were given (the list step broke, so the check fails closed).
+It blocks nothing (ADR-0026 D11): the owner's approval covers the listed files.
+Exit code: 0 = the list was made; 2 = no changed files were given (the list step broke).
 
 The patterns live in .github/pipeline/protected-paths.txt. The CI job runs this script from
-the base branch, so a pull request cannot weaken the check that judges it.
+the base branch, so a pull request cannot shorten the list that describes it.
 """
 import argparse
+import json
 import pathlib
 import re
+import subprocess
 import sys
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 DEFAULT_PATTERNS = REPO_ROOT / ".github" / "pipeline" / "protected-paths.txt"
-APPROVAL_LABEL = "protected-change-approved"
+MARKER = "<!-- protected-paths -->"
+COMMENTS = "repos/{owner}/{repo}/issues"
 
 
 def load_patterns(path):
@@ -56,11 +59,37 @@ def protected(path, patterns):
     return any(_regex(p).fullmatch(path) for p in patterns)
 
 
-def main(argv=None):
+def comment_body(touched):
+    if not touched:
+        return f"{MARKER}\n**Protected paths:** no protected path is touched any more."
+    files = "\n".join(f"- `{path}`" for path in touched)
+    return (f"{MARKER}\n**Protected paths in this pull request ({len(touched)}).** "
+            f"Look at these first; your approval covers them.\n\n{files}")
+
+
+# @impl ADR-0026 D11 : protected paths are shown on the pull request, not blocked
+def post_comment(gh, pr, touched):
+    """Create or update this tool's one comment. No comment when there was never anything."""
+    comments = json.loads(gh(["api", "--paginate", f"{COMMENTS}/{pr}/comments?per_page=100"]))
+    old = next((c["id"] for c in comments if c["user"]["login"] == "github-actions[bot]"
+                and c["body"].startswith(MARKER)), None)
+    if old is None and not touched:
+        return
+    method, path = (("POST", f"{COMMENTS}/{pr}/comments") if old is None
+                    else ("PATCH", f"{COMMENTS}/comments/{old}"))
+    gh(["api", "--method", method, "--input", "-", path],
+       stdin=json.dumps({"body": comment_body(touched)}))
+
+
+def run_gh(args, stdin=None):
+    return subprocess.run(["gh", *args], check=True, capture_output=True,
+                          text=True, encoding="utf-8", input=stdin).stdout
+
+
+def main(argv=None, gh=run_gh):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--changed", required=True, help="file with one changed path per line")
-    parser.add_argument("--approved", action="store_true",
-                        help=f"the pull request has the label {APPROVAL_LABEL}")
+    parser.add_argument("--pr", type=int, help="also list them in a comment on this pull request")
     parser.add_argument("--patterns", default=str(DEFAULT_PATTERNS),
                         help="pattern file (default: .github/pipeline/protected-paths.txt)")
     args = parser.parse_args(argv)
@@ -69,22 +98,21 @@ def main(argv=None):
     lines = pathlib.Path(args.changed).read_text(encoding="utf-8").splitlines()
     changed = sorted({line.strip() for line in lines if line.strip()})
     if not changed:
-        print("error: no changed files were given, so the check cannot judge the change.")
+        print("error: no changed files were given, so there is nothing to list.")
         return 2
 
     touched = [path for path in changed if protected(path, patterns)]
-    if not touched:
-        print(f"OK: no protected path among {len(changed)} changed file(s).")
-        return 0
-
     for path in touched:
         print(f"protected: {path}")
-    if args.approved:
-        print(f"OK: {len(touched)} protected path(s), approved by the label {APPROVAL_LABEL}.")
-        return 0
-    print(f"FAIL: {len(touched)} protected path(s). Only the owner may approve this, "
-          f"by adding the label {APPROVAL_LABEL}.")
-    return 1
+    if not touched:
+        print(f"OK: no protected path among {len(changed)} changed file(s).")
+    if args.pr:
+        try:
+            post_comment(gh, args.pr, touched)
+        except subprocess.CalledProcessError as error:
+            # A fork's token can only read. The list above is still in the job log.
+            print(f"::warning::the comment was refused: {(error.stderr or '').strip()}")
+    return 0
 
 
 if __name__ == "__main__":
