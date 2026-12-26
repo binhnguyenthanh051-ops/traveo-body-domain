@@ -85,13 +85,14 @@ def test_crs_created_in_the_same_second_keep_the_list_order(root):  # noqa: F811
 
 
 # @test ADR-0026 D12 : a refused CR stops the queue, because a later one may build on it
-def test_an_edited_cr_from_the_list_stops_the_queue(root, capsys):  # noqa: F811
-    gh = FakeGh(two_crs(root, title="something else"), ready_by=ACTIONS)
+@pytest.mark.parametrize("change", [{"title": "something else"}, {"body": "the marker is gone"}])
+def test_an_edited_cr_from_the_list_stops_the_queue(root, capsys, change):  # noqa: F811
+    gh = FakeGh(two_crs(root, **change), ready_by=ACTIONS)
     dispatcher.main(["next", "--owner", OWNER, "--root", str(root)], gh=gh)
     d = json.loads(capsys.readouterr().out)
     assert (d["issue"], d["start"]) == (90, None)
     assert (d["add"], d["remove"]) == (["waiting-for-me"], ["ready"])
-    assert d["comment"]["issue"] == 90 and "docs/crs/ADR-0028.toml" in d["comment"]["body"]
+    assert d["comment"]["issue"] == 90 and "Not built" in d["comment"]["body"]
 
 
 def test_the_dispatchers_ready_does_not_count_on_an_issue_that_is_not_from_a_list():

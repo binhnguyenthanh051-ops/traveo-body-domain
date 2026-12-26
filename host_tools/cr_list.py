@@ -11,6 +11,7 @@ CR only when they are equal, so an edited issue is never built.
 
     adr = "ADR-0028"
     milestone = "Phase 2 step 1a"
+    exam_sha256 = "<64 hex digits>"    # of the hidden exam, or "none: <reason>"
 
     [[cr]]
     key = "record"                     # unique in the file, never reused
@@ -71,7 +72,11 @@ def validate(path, root=ROOT):
     setup = json.loads((root / ".github/pipeline/setup.json").read_text(encoding="utf-8"))
     if data.get("milestone") not in {m["title"] for m in setup["milestones"]}:
         problems.append(f"milestone '{data.get('milestone')}' is not in setup.json")
-    problems += [f"unknown key '{k}'" for k in data if k not in ("adr", "milestone", "cr")]
+    # The merge starts the Builder, so the exam must exist before it (phase-2.md section 3).
+    if not re.fullmatch(r"[0-9a-f]{64}|none:\s*\S.*", str(data.get("exam_sha256"))):
+        problems.append("exam_sha256 must be the hidden exam's SHA-256, or 'none: <reason>'")
+    problems += [f"unknown key '{k}'" for k in data
+                 if k not in ("adr", "milestone", "exam_sha256", "cr")]
 
     crs, seen = data.get("cr") or [], set()
     if not crs:

@@ -111,8 +111,18 @@ def refusal(gh, item, owner, root):
     return None
 
 
+class Refused(Exception):
+    """A CR from a list is not what the owner merged. It stops the queue: the CRs after it in the
+    list may build on it."""
+
+    def __init__(self, number, reason):
+        super().__init__(f"#{number}: {reason}")
+        self.number, self.reason = number, reason
+
+
 def pick(gh, owner, root=cr_list.ROOT):
-    """Return (issue number or None, [(number, reason) for each ready issue skipped])."""
+    """Return (issue number or None, [(number, reason) for each ready issue skipped]).
+    An issue the owner wrote by hand is skipped when it isn't approved; a CR from a list raises."""
     listed = json.loads(gh(["api", f"{ISSUES_API}?state=open&labels=ready"
                                    "&sort=created&direction=asc&per_page=100"]))
     skipped = []
@@ -125,6 +135,8 @@ def pick(gh, owner, root=cr_list.ROOT):
         if len(kinds) != 1:
             skipped.append((number, "neither cr nor bug" if not kinds else "both cr and bug"))
         elif reason := refusal(gh, item, owner, root):
+            if item["user"]["login"] == cr_list.ACTIONS_BOT:      # also when its marker is gone
+                raise Refused(number, reason)
             skipped.append((number, reason))
         else:
             return number, skipped
