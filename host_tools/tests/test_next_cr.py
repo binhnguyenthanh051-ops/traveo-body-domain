@@ -74,10 +74,24 @@ def test_a_cr_from_the_list_is_taken_with_ready_from_the_dispatcher(root):  # no
     assert next_cr(FakeGh([cr], ready_by=ACTIONS), root)[0] == 90
 
 
-def test_an_edited_cr_from_the_list_is_skipped_and_named(root):  # noqa: F811
-    cr = {**item(root, title="something else"), "created_at": "2026-12-26T00:00:00Z"}
-    number, why = next_cr(FakeGh([cr], ready_by=ACTIONS), root)
-    assert number is None and "#90" in why
+def two_crs(root, **change):  # noqa: F811
+    """The list's first CR (changed), then its second, created in the same second."""
+    same = {"created_at": "2026-12-26T00:00:00Z"}
+    return [{**item(root, "write"), **same, "number": 91}, {**item(root, **change), **same}]
+
+
+def test_crs_created_in_the_same_second_keep_the_list_order(root):  # noqa: F811
+    assert next_cr(FakeGh(two_crs(root), ready_by=ACTIONS), root)[0] == 90
+
+
+# @test ADR-0026 D12 : a refused CR stops the queue, because a later one may build on it
+def test_an_edited_cr_from_the_list_stops_the_queue(root, capsys):  # noqa: F811
+    gh = FakeGh(two_crs(root, title="something else"), ready_by=ACTIONS)
+    dispatcher.main(["next", "--owner", OWNER, "--root", str(root)], gh=gh)
+    d = json.loads(capsys.readouterr().out)
+    assert (d["issue"], d["start"]) == (90, None)
+    assert (d["add"], d["remove"]) == (["waiting-for-me"], ["ready"])
+    assert d["comment"]["issue"] == 90 and "docs/crs/ADR-0028.toml" in d["comment"]["body"]
 
 
 def test_the_dispatchers_ready_does_not_count_on_an_issue_that_is_not_from_a_list():

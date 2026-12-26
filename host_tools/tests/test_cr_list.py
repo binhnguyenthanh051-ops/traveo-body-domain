@@ -17,6 +17,7 @@ OWNER = "owner"
 
 LIST = '''adr = "ADR-0028"
 milestone = "M6"
+exam_sha256 = "%s"
 
 [[cr]]
 key = "record"
@@ -37,7 +38,7 @@ decisions = ["D4"]
 requirements = ["REQ-NVM-002"]
 level = "both"
 criteria = ["A power cut at any step leaves a good copy."]
-'''
+''' % ("a" * 64)
 
 
 @pytest.fixture
@@ -91,6 +92,16 @@ def test_a_broken_list_names_the_problem(root, old, new, why):
 
 def test_a_cr_may_have_no_requirement_when_it_says_why(root):
     assert problems(root, LIST.replace('["REQ-NVM-002"]', '["none: tooling only"]')) == []
+
+
+# @test ADR-0026 D12 : the hidden exam's hash is in the list before anything is built
+@pytest.mark.parametrize("exam,good", [
+    ('exam_sha256 = "%s"' % ("a" * 64), True), ('exam_sha256 = "none: tooling, not a scored step"', True),
+    ("", False), ('exam_sha256 = "todo"', False), ('exam_sha256 = "none:"', False),
+    ('exam_sha256 = "%s"' % ("A" * 63), False)])
+def test_the_list_needs_the_hidden_exams_hash_or_a_reason(root, exam, good):
+    found = problems(root, LIST.replace('exam_sha256 = "%s"' % ("a" * 64), exam))
+    assert (found == []) is good and (good or any("exam_sha256" in p for p in found))
 
 
 def test_not_toml_and_an_empty_list_are_problems(root):
