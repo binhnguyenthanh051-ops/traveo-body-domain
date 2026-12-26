@@ -13,6 +13,8 @@
  *   - power loss: after N erase/program steps the next one is interrupted
  *     (its sector or word becomes TORN) and everything after fails until
  *     power_cycle()
+ *   - a broken sector: its erase or its programming reports an error with the
+ *     power on, and its content stays as it was
  *
  * Test harness — exempt from MISRA.
  */
@@ -41,5 +43,14 @@ unsigned wflash_fake_steps(void);                  /* erase/program steps attemp
 unsigned wflash_fake_erase_count(uint32_t sector_addr);
 unsigned wflash_fake_cpu_reads(void);              /* must stay 0 */
 unsigned wflash_fake_reprogram_violations(void);   /* must stay 0 */
+
+/* A sector that is broken for good (kept over a power cycle, cleared by reset). */
+void     wflash_fake_break_erase(uint32_t sector_addr, int broken);
+void     wflash_fake_break_program(uint32_t sector_addr, int broken);
+
+/* Calls of any kind (erase, write, read, checked read, blank check) since reset. */
+unsigned wflash_fake_calls(void);
+unsigned wflash_fake_sector_calls(uint32_t sector_addr);
+unsigned wflash_fake_out_of_range(void);           /* calls outside the flash; must stay 0 */
 
 #endif /* WFLASH_FAKE_H */

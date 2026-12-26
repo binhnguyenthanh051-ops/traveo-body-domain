@@ -127,6 +127,11 @@ SECOC_STORE_SRC  := shared/secoc_store/src/secoc_store.c shared/secoc/src/secoc_
                     shared/hal/tests/wflash_fake.c
 SECOC_STORE_TEST := shared/secoc_store/tests/test_secoc_store.c
 
+# --- the work-flash fake itself (ADR-0028 D8): the NVM's tests lean on it ---
+WFLASH_FAKE_INC  := -Ishared/hal/tests -Ishared/hal/include
+WFLASH_FAKE_SRC  := shared/hal/tests/wflash_fake.c
+WFLASH_FAKE_TEST := shared/hal/tests/test_wflash_fake.c
+
 # The composed RX verdict seam (ADR-0023 D11): MAC + freshness + accept with the
 # per-reason counters and the LOG_EVT_SECOC_* events emitted together. It is the
 # one secoc suite that links shared/log — that dependency IS the decision, so the
@@ -169,7 +174,7 @@ REPROG_TEST  := node_a_gateway/app/logic/tests/test_reprogram.c
         test_crypto_msg test_ipc_mailbox test_crypto_dispatch test_crypto_keystore \
         test_crypto_verify test_crypto_error test_crypto_mac test_prot_region \
         test_secoc test_secoc_freshness test_secoc_resync test_freshness_store \
-        test_secoc_store test_secoc_rx test_log clean lint
+        test_secoc_store test_wflash_fake test_secoc_rx test_log clean lint
 
 test: test_messages test_scheduler test_boot test_boot_secure test_bodyctl test_reprogram \
       test_isotp test_uds_session test_uds_security_access test_uds_download \
@@ -177,7 +182,7 @@ test: test_messages test_scheduler test_boot test_boot_secure test_bodyctl test_
       test_crypto_msg test_ipc_mailbox test_crypto_dispatch test_crypto_keystore \
       test_crypto_verify test_crypto_error test_crypto_mac test_prot_region \
       test_secoc test_secoc_freshness test_secoc_resync test_freshness_store \
-      test_secoc_store test_secoc_rx test_log
+      test_secoc_store test_wflash_fake test_secoc_rx test_log
 
 test_messages: $(BUILD)/test_messages
 	@echo "== messages =="
@@ -270,6 +275,10 @@ test_secoc_resync: $(BUILD)/test_secoc_resync
 test_freshness_store: $(BUILD)/test_freshness_store
 	@echo "== freshness_store (persistence port contract / M5) =="
 	@$(BUILD)/test_freshness_store
+
+test_wflash_fake: $(BUILD)/test_wflash_fake
+	@echo "== wflash_fake (the host work flash / ADR-0028) =="
+	@$(BUILD)/test_wflash_fake
 
 test_secoc_store: $(BUILD)/test_secoc_store
 	@echo "== secoc_store (two-slot work-flash freshness store / M5B) =="
@@ -392,6 +401,9 @@ $(BUILD)/test_secoc_resync: $(SECOC_RESYNC_SRC) $(SECOC_RESYNC_TEST) $(UNITY_SRC
 
 $(BUILD)/test_freshness_store: $(FRESH_STORE_SRC) $(FRESH_STORE_TEST) $(UNITY_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) $(UNITY_INC) $(SECOC_INC) $(UNITY_SRC) $(FRESH_STORE_SRC) $(FRESH_STORE_TEST) -o $@
+
+$(BUILD)/test_wflash_fake: $(WFLASH_FAKE_SRC) $(WFLASH_FAKE_TEST) $(UNITY_SRC) | $(BUILD)
+	$(CC) $(CFLAGS) $(UNITY_INC) $(WFLASH_FAKE_INC) $(UNITY_SRC) $(WFLASH_FAKE_SRC) $(WFLASH_FAKE_TEST) -o $@
 
 $(BUILD)/test_secoc_store: $(SECOC_STORE_SRC) $(SECOC_STORE_TEST) $(UNITY_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) $(UNITY_INC) $(SECOC_STORE_INC) $(UNITY_SRC) $(SECOC_STORE_SRC) $(SECOC_STORE_TEST) -o $@
