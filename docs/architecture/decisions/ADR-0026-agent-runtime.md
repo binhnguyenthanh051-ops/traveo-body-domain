@@ -1,6 +1,6 @@
 # ADR-0026: Agent runtime — GitHub Actions, two GitHub Apps, rules the platform enforces
 
-**Status:** accepted · 2026-11-14 (proposed 2026-11-13) · build step 4 of [the agent pipeline](../../design/agent-pipeline.md)
+**Status:** accepted · 2026-11-14 (proposed 2026-11-13) · **amendment D9–D13 proposed 2026-12-26** · build step 4 of [the agent pipeline](../../design/agent-pipeline.md)
 
 **Summary.** The pipeline's agents run as GitHub Actions jobs with `claude-code-action`, and
 act on GitHub as two GitHub Apps of their own, never as the owner. That separate identity is
@@ -101,6 +101,149 @@ before any repository or agent code runs, and fails if sudo or Docker still work
 Agent jobs on pull request events (from step 5) start only when
 `head_repository.full_name == github.repository`, and never use `pull_request_target`.
 `workflow_run`, which runs with secrets even for fork PRs, gets the same check.
+
+## 2b. Amendment: approve instead of labels (proposed 2026-12-26)
+
+**Goal (owner):** my only clicks are **Approve** on an agent's pull request and **Merge** on my own.
+D9 to D11 are built in PR 2, D12 and D13 in PR 3. After that the pipeline is frozen until Phase 2
+step 1a is scored.
+
+### D9. `owner-approval`: a commit status only the owner's review can turn green
+
+A small workflow computes one commit status, `owner-approval`, on the head commit. It is required on
+`main`, and only a status posted by GitHub Actions counts.
+
+| Pull request | Green when |
+|---|---|
+| opened by anyone but the owner (an agent's app, Dependabot) | the owner's **latest** review is *approve*, and it is on the **current** head commit |
+| opened by the owner | the owner also made the last push. An app's push to the owner's branch leaves it pending |
+
+- The reviewer is compared by login and account type. **An app's approval never counts.**
+- A new commit has no status yet, so an approval never carries over.
+- It runs on `pull_request` and `pull_request_review`. Its code comes from the default branch.
+- **Why a status and not a normal check:** those two events would create two checks with the same name
+  on one commit, and the old red one can keep blocking after the review. For a status, the latest one
+  per name wins.
+
+**`Owner_approval` (D4) drops to 0 required approvals.** GitHub's rule counts any approval, also an
+app's, and it cannot be met on the owner's own pull request, which is why each of those needs a bypass
+today. The new status replaces it. The rule "comments only, never an approval" for the Reviewer app
+stays, as a second layer.
+
+### D10. Agent pull requests merge themselves after the approval
+
+When a CR reaches `awaiting-merge`, a scripted job with the Builder App token asks the owner for a review
+and switches on GitHub's auto-merge (rebase). GitHub merges once every required check is green. An early
+approval is safe: auto-merge is only on after the Inspector's *approve* and, if needed, the bench.
+
+- **Not the `GITHUB_TOKEN`:** a merge made with it starts no workflow, so the CR would never be `done`.
+- **"Branch must be up to date" is switched off.** With it on, every merge to `main` in between would
+  force a new commit and cost the owner a second approval. Instead, host CI runs on `main` after every
+  merge, and no new CR starts while it is red.
+
+### D11. Protected paths are shown, not blocked
+
+- The `protected-paths` check lists the touched paths in one comment, updated on every push. It fails
+  only when it cannot make the list.
+- The Builder no longer stops for a protected path. The change is reviewed like any other and stands at
+  the top of what the owner approves.
+- **One hard stop stays:** `.github/workflows/`. The Builder app has no Workflows permission, so GitHub
+  refuses the push. Those changes are made by the owner with Claude Code.
+- `protected-change-approved` is removed.
+- ADR-0027's REQ-SEC-003 changes with it: from "fails until the label is added" to "is listed on the
+  pull request, and cannot merge without the owner's approval of that commit".
+
+### D12. The ADR pull request carries the CR list; the owner's merge is `ready`
+
+- The list is `docs/crs/ADR-NNNN.toml`: per CR a title, what and why, requirement IDs, acceptance criteria
+  and test level, in build order. CI checks it against the same rules as the issue form.
+- The Challenger gets the list together with the ADR, because both are in the pull request.
+- When the owner merges it and the ADR's status is *accepted*, the Dispatcher creates one issue per CR,
+  with its level and `ready`.
+- **This replaces D5 for these CRs.** The owner's approval is the merged file, not a label. The picker
+  takes a CR only when its issue text still equals what the file on `main` gives, and the merge was made by
+  the owner. An edited issue is refused.
+- The Planner is no longer started. Small fixes and docs are done by the owner with Claude Code, without
+  a CR.
+
+### D13. No waiting
+
+- `ready` starts the Builder at once if no CR is running. *Running* is every state from `building` to
+  `awaiting-merge`, and `waiting-for-me`: the next CR often builds on the stuck one.
+- A merged CR starts the next one, once host CI on `main` is green.
+- The pick runs in one queue, so two events cannot take the same CR. The nightly tick stays as a safety
+  net.
+
+### New routing table
+
+**Bold** = new or changed. Rows keep their numbers; 14 to 17 and 19 (Planner) are gone.
+
+| # | Event | Condition | Labels | Starts |
+|---|---|---|---|---|
+| **1** | nightly tick, button, **or any row that says "next CR"** | no CR running, `main` green, a valid `ready` CR (D12) | `ready` → `building` | Builder (build) |
+| 2 | same | otherwise | none | nothing |
+| 3 | host CI on `cr/<n>`: success | `building` or `rework` | → `review` | Inspector |
+| 3b | same, success | `review` (a CI re-run) | none | Inspector again |
+| 4 | same, failure | `building` or `rework` | → `rework`, round +1 | Builder (rework) |
+| **5** | Inspector: approve | `level:host` | → `awaiting-merge` | **review request to me + auto-merge on** |
+| 6 | Inspector: approve | `level:on-target` or `level:both` | → `needs-bench` | nothing |
+| 7 | Inspector: changes | none | → `rework`, round +1 | Builder (rework) |
+| **8** | bench: pass | `needs-bench` | → `awaiting-merge` | **review request to me + auto-merge on** |
+| 9 | bench: fail | `needs-bench` | → `rework`, round +1 | Builder (rework) |
+| **10** | Builder: blocked or failed (**no longer: protected path**) | none | → `waiting-for-me` | nothing |
+| 10b | Inspector run failed | `review` | → `waiting-for-me` | nothing |
+| 11 | I add `rework` to a `waiting-for-me` CR | my answer is on the CR | → `rework`, round +1 | Builder, one more round |
+| **12** | I add `ready` by hand | added by me | as I set it | **next CR** |
+| **13** | `cr/<n>` is merged | none | → `done`, round cleared | nothing yet; row 23 follows |
+| 18 | I add `challenge` | added by me | label removed | Challenger, again |
+| 20 | Challenger: done or failed | none | none | nothing |
+| 21 | I open a PR that changes an ADR or design note | mine, not a draft, not a fork | none | Challenger |
+| **22** | a PR with `docs/crs/ADR-NNNN.toml` is merged | merged by me, ADR *accepted* | new issues: `cr`, level, `ready` | **next CR** |
+| **23** | host CI on `main`: success | none | none | **next CR** |
+| **24** | host CI on `main`: failure | none | none | nothing; commented on the merged PR |
+
+Outside the Dispatcher: **my approving review** turns `owner-approval` green (D9), and GitHub merges
+(D10).
+
+**Clicks left:** Approve, Merge, and two exceptions: plugging in the bench (row 6), and answering a CR
+that is `waiting-for-me` (row 11).
+
+### What this costs, and what stays open
+
+- **Claude Code on the owner's PC uses the owner's login.** GitHub cannot tell its approval from the
+  owner's. The only control is a rule: Claude Code never approves or merges a pull request, and never adds
+  a gate label, unless the owner asks for that one in chat. It goes into `CLAUDE.md` with PR 2.
+- **The same login is within reach of a bench run of unmerged code** (ADR-0027 AP-01). An approval now
+  merges by itself, so a stolen login does more harm. CR-T1 (a separate bench user) must be built before
+  the first on-target CR runs. Step 1a's scored part is host-only.
+- **A leaked Builder App token could merge an open pull request of the owner's** that is already green.
+  It could do so before too, by approving first. It cannot add its own code: its push makes D9 pending.
+  Row 22 creates CRs only after a merge by the owner, and any other merge is commented.
+- **One gate less at the breakdown:** the owner approves the design and the list in one merge.
+
+### To verify live, before the status becomes required
+
+| # | Check | Expected |
+|---|---|---|
+| V1 | the Reviewer app approves a test pull request opened by the Builder app | `owner-approval` stays pending; not mergeable |
+| V2 | the owner approves the same pull request | the status turns green, and GitHub merges it |
+| V3 | a push after the approval | pending again |
+| V4 | the Builder app pushes to a branch of the owner's | pending |
+| V5 | the owner's own docs pull request | green, one click on Merge, no bypass |
+| V6 | the merge of V2 | starts the Dispatcher (row 13) |
+
+V1 to V4 become part of `security-check.yml`, except the owner's click. The status is made required only
+after V1 to V3 have passed.
+
+### Alternatives
+
+- **Keep GitHub's one-approval rule and add CODEOWNERS.** No code of ours, and only the owner's approval
+  would count. Rejected: the owner cannot approve their own pull request, so each of those would still need
+  a bypass.
+- **A normal check instead of a status.** Rejected in D9.
+- **The Dispatcher merges by script.** Rejected: GitHub's auto-merge already waits for every required
+  check, with no token that can merge at will.
+- **CRs as a table in the ADR.** Nice to read. Rejected: a script would have to parse prose.
 
 ## 3. Secrets on the runners, and what a leak allows
 
