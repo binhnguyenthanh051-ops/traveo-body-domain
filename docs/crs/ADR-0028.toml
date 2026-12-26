@@ -1,0 +1,156 @@
+# The CRs of ADR-0028, the NVM of Phase 2 step 1a: the part that is scored on the host.
+# The owner's merge of this file approves every CR in it and starts the Builder (ADR-0026 D12).
+# Format and checks: host_tools/cr_list.py.
+#
+# Not here, because it comes with the integration into both nodes, in a list of its own: the contract
+# event (D7), the flash port's lock (V1), the erase time (V2) and the bench switch (D8).
+
+adr = "ADR-0028"
+milestone = "Phase 2 step 1a"
+exam_sha256 = "todo"        # the owner writes the hidden exam first; CI is red until its hash is here
+
+[[cr]]
+key = "record"
+title = "NVM: the record of one copy, build and check"
+type = "new"
+what = """
+The first and smallest piece of the NVM: pure functions in `shared/eeprom_emu` (`nvm_copy.c`, `nvm_copy.h`)
+that build the record of one copy in a RAM buffer and check a record that was read back (ADR-0028 D2,
+Table 2). No flash access yet. Add a host test target to the root Makefile and to `make test`, and add
+`shared/eeprom_emu/include` to the include paths of `make lint`."""
+decisions = ["D1", "D2"]
+requirements = ["REQ-NVM-001", "REQ-NVM-004"]
+level = "host"
+criteria = [
+  "Building a record for a given block ID, length, seq and data gives exactly the words of Table 2, little-endian; a test compares every byte with a fixed example.",
+  "Data whose length is not a multiple of 4 is padded with zeros, and the padding is covered by the checksum.",
+  "The check accepts a record it built, for lengths 1, 4, 5 and 112.",
+  "The check rejects a record when any single bit of it is flipped, the mark included.",
+  "The check rejects a valid record of another block ID or of another length.",
+  "Building fails, and writes nothing, for a length of 0 or a buffer that is too small.",
+  "The module includes no vendor header and no stdio.h, and `make lint` passes.",
+]
+
+[[cr]]
+key = "init"
+title = "NVM: configuration and nvm_init"
+type = "new"
+what = """
+`nvm.h` with the types and the functions of ADR-0028 D6, the configuration struct of D1, and `nvm_init`, which
+checks the configuration. `nvm_read` and `nvm_write` exist but accept nothing yet."""
+decisions = ["D1", "D6"]
+requirements = ["REQ-NVM-007", "REQ-NVM-009"]
+level = "host"
+criteria = [
+  "`nvm_init` accepts a valid configuration and does not touch the flash (the fake counts no step and no read).",
+  "`nvm_init` refuses each of these, one test per case: no configuration, no flash interface, a missing function in it (erase_sector, write, blank_check, read_checked), no record buffer, a record buffer that is too small, a length of 0, a record that does not fit in one sector, a sector that is not aligned, the same sector twice, a step size that is 0 or not a multiple of 4.",
+  "After a refused `nvm_init`, `nvm_read` and `nvm_write` return false.",
+  "A second `nvm_init` after a successful one is refused and changes nothing.",
+  "The flash interface's plain `read` may be NULL: it is never needed.",
+]
+
+[[cr]]
+key = "copy"
+title = "NVM: write and check one copy in flash, step by step"
+type = "new"
+what = """
+The flash side of the copy layer (ADR-0028 D1, D2): a step function that erases a sector, programs a record,
+programs the mark last and reads everything back; and one that checks a copy with a running checksum, without
+keeping its data. Tested on the work-flash fake in `shared/hal/tests`."""
+decisions = ["D1", "D2", "D6"]
+requirements = ["REQ-NVM-002", "REQ-NVM-004", "REQ-NVM-006", "REQ-NVM-007"]
+level = "host"
+criteria = [
+  "One call of a step function makes at most one flash call: one erase, one program, one read or one blank check, of at most the configured step size.",
+  "The mark is programmed after every other word of the record.",
+  "The write reports success only after every word was read back and compared; a word that reads back wrong, or cannot be read, makes it fail.",
+  "An erase or a program step that reports an error ends the write as failed at once.",
+  "Checking a copy starts with a blank check of the mark; for a blank mark nothing else of that copy is read.",
+  "An erased sector, a half-written word (both modes of the fake) and a decayed word each make the copy damaged.",
+  "In every test the fake counts 0 CPU reads and 0 reprogrammed words, and no access outside the given sector.",
+]
+
+[[cr]]
+key = "read"
+title = "NVM: the read job"
+type = "new"
+what = """
+`nvm_read` as a job (ADR-0028 D3, D5, D6): check both copies, choose the current one, read it into the record
+buffer, check it there once more, then give the value, the default, or no value. The repair is a later CR: until
+then a lost copy is only reported."""
+decisions = ["D3", "D5", "D6"]
+requirements = ["REQ-NVM-001", "REQ-NVM-004", "REQ-NVM-008", "REQ-NVM-009"]
+level = "host"
+criteria = [
+  "Each row of ADR-0028 Table 4 has a test for the result, the value and the redundancy state (without the repair).",
+  "With two good copies the one with the higher seq is used, whichever sector it is in; with the same seq, copy 0.",
+  "Without a good copy and with a default, the result is DEFAULT, the caller gets the default, and the flash is unchanged.",
+  "Without a good copy and without a default, the result is INTEGRITY and the caller's buffer is untouched.",
+  "The result is PENDING from the accepted request until the job ends, and the caller's buffer is untouched until then.",
+  "While a job is pending, `nvm_read` and `nvm_write` return false and change nothing.",
+  "A current copy that goes bad between its check and its read is not returned: the job uses the other copy, or ends as if there were none.",
+  "One call of `nvm_main` makes at most one flash call; without a job it makes none.",
+]
+
+[[cr]]
+key = "write"
+title = "NVM: the write job"
+type = "new"
+what = """
+`nvm_write` as a job (ADR-0028 D3, D4): first the copy that is not current, then the current one. If the first
+one fails while the other is good, the job stops, so the only good copy is never erased."""
+decisions = ["D3", "D4", "D6", "D8"]
+requirements = ["REQ-NVM-001", "REQ-NVM-002", "REQ-NVM-003", "REQ-NVM-009"]
+level = "host"
+criteria = [
+  "After a write that ends OK, both sectors hold the same record with the next seq, and a read after a reset returns the new value.",
+  "A write as the first job after a reset checks both copies first, and starts with the copy that is not current.",
+  "The caller may change its variable right after `nvm_write` returned true: the old content of the variable is what gets saved.",
+  "Power loss at every single step of a write, in both modes of the fake: after the reset a read returns the last saved value or the new one, whole, and a second read returns the same value again.",
+  "If the first copy fails (its erase, a program step or its check) while the other is good, the result is FAILED, the other sector is not erased, and a read returns the last saved value.",
+  "If the first copy is written and the second fails, the result is OK with redundancy LOST, and a read after a reset returns the new value, also when the failed erase left the old record intact.",
+  "On a block without a good copy, a failed first copy does not stop the job: if the second succeeds the result is OK with redundancy LOST, if both fail it is FAILED.",
+  "The very first write of an empty block uses seq 1.",
+]
+
+[[cr]]
+key = "repair"
+title = "NVM: repair a lost copy"
+type = "new"
+what = """
+A read that finds only one good copy, or two from different writes, writes the current one to the other sector as
+part of the same job (ADR-0028 D5)."""
+decisions = ["D5", "D8"]
+requirements = ["REQ-NVM-005", "REQ-NVM-003"]
+level = "host"
+criteria = [
+  "After a repair both copies are good with the same seq, the result is OK, and the redundancy state is REPAIRED.",
+  "The result stays PENDING until the repair has ended.",
+  "A repair that fails leaves the result OK, the value correct, the state LOST and the good copy untouched.",
+  "After a failed repair, later reads before the next reset do not erase anything; after a reset one more repair is tried.",
+  "A successful write after a failed repair ends with the state INTACT.",
+  "Power loss at every single step of a repair: after the reset a read returns the same value as before.",
+  "A read that gives the default or no value never starts a repair.",
+]
+
+[[cr]]
+key = "layout"
+title = "NVM: layout file per node and the config generator"
+type = "new"
+what = """
+`host_tools/gen_nvm_cfg.py`, one `nvm_layout.toml` per node and the generated `nvm_cfg_gen.c` and `.h`
+(ADR-0028 D9). Use the layout of the ADR for Node A; Node B has the same offsets from its base 0x14030000 and a
+region of 0x10000 bytes. Put the generated files next to each node's layout file and do not link them into the
+firmware yet: the integration does that."""
+decisions = ["D9"]
+requirements = ["REQ-NVM-010", "REQ-NVM-007"]
+level = "host"
+criteria = [
+  "Each rule in ADR-0028 D9 has a test with one bad layout: the tool names the rule and the entry, exits non-zero and writes no file.",
+  "A layout with more than one block is refused, with a message that says it comes with step 1c.",
+  "Running the tool twice gives the same bytes, with LF line ends on Windows too.",
+  "`--check` exits 0 for the committed files and 1 after a change in a layout or in a generated file, and a pytest runs it for both nodes, so CI fails when they differ.",
+  "The generated C of both nodes compiles on the host against `nvm.h`, and `nvm_init` accepts it with the fake's functions.",
+  "A test reads the freshness store's slot offsets from both nodes' `secoc_app.c` and fails when they differ from the reserved sectors in the layout.",
+  "A generated file says in its first lines that it is generated, from which layout, and that it must not be edited.",
+]
