@@ -120,6 +120,8 @@ class FakeGh:
         if "/timeline" in path:
             number = int(path.split("/issues/")[1].split("/")[0])
             return json.dumps(self.timelines.get(number, [labeled("ready", OWNER)]))
+        if path.rsplit("/", 1)[1].isdigit():
+            return json.dumps(issue(int(path.rsplit("/", 1)[1])))
         return json.dumps(self.issues)
 
     def writes(self):
@@ -249,7 +251,7 @@ def test_pick_skips_a_cr_whose_text_an_app_edited_after_ready():
     gh = FakeGh([issue(1), issue(8)], edits={1: [edit(BOT, LATER)]})
     chosen, skipped = cr_queue.pick(gh, OWNER)
     assert chosen == 8
-    assert skipped == [(1, f"text edited by {BOT} after ready")]
+    assert skipped == [(1, f"edited after the owner's ready: text by {BOT}")]
 
 
 @pytest.mark.parametrize("edits, expected", [([], 0), ([edit(BOT, LATER)], 1)])

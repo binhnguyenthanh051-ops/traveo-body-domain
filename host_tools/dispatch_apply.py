@@ -4,7 +4,8 @@ the decision as GitHub Actions outputs (issue=, start=, line=).
 
     python host_tools/dispatch_apply.py decision.json >> "$GITHUB_OUTPUT"
 
-It changes labels and nothing else: the Dispatcher never pushes code (design note section 3).
+It changes labels and may leave one comment, nothing else: the Dispatcher never pushes code
+(design note section 3).
 """
 import json
 import pathlib
@@ -31,6 +32,9 @@ def main(argv=None, gh=run_gh):
         for label in d["remove"]:
             args += ["--remove-label", label]
         gh(args)
+    if d.get("comment"):
+        gh(["issue", "comment", str(d["comment"]["issue"]), "--body-file", "-"],
+           stdin=d["comment"]["body"])
     # One line per output: a newline in the status line must not start another output.
     line = " ".join(d["line"].split())
     print(f"issue={d['issue'] or ''}")

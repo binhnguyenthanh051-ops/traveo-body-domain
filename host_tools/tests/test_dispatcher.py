@@ -219,7 +219,7 @@ def test_facts_ci_reads_the_branch_and_fork_from_metadata_only():
         "kind": "ci", "issue": 43, "conclusion": "failure", "same_repo": False}
 
 
-@pytest.mark.parametrize("branch", ["main", "feature/x", "cr/abc"])
+@pytest.mark.parametrize("branch", ["feature/x", "cr/abc"])
 def test_facts_ci_on_a_non_cr_branch_is_no_event(branch):
     payload = {"repository": REPO, "workflow_run": {
         "head_branch": branch, "conclusion": "success", "event": "pull_request",

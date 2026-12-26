@@ -3,7 +3,7 @@
 
     gh pr diff <n> | python host_tools/diff_material.py --limit 60000
 
-Design documents (ADRs, design notes) come first, then requirements and other documents, then the
+Design documents (ADRs, design notes, CR lists) come first, then requirements and other documents, then the
 rest. Files that do not fit are left out whole and named, so the agent knows what it has not seen.
 The result never exceeds the limit (in bytes, as UTF-8) and ends with a line break.
 """

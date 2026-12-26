@@ -100,7 +100,7 @@ jobs:
             git switch -c "cr/$ISSUE"
             git rev-parse origin/main > "$RUNNER_TEMP/base.txt"
           fi
-      - name: The issue is what the owner approved (no edit by anyone else since ready)
+      - name: The issue is what the owner approved (the owner's ready, or the merged CR list)
         id: pinned
         env:
           GH_TOKEN: ${{ github.token }}
@@ -108,12 +108,12 @@ jobs:
         run: |
           # Challenger finding (2026-11-13): an app can edit a CR after the owner set `ready`.
           # The picker skips such a CR; this re-checks right before the agent reads the text.
-          if python host_tools/cr_queue.py text-unchanged --owner "$OWNER" --issue "$ISSUE" > "$RUNNER_TEMP/pinned.txt"; then
+          if python host_tools/cr_queue.py approved --owner "$OWNER" --issue "$ISSUE" > "$RUNNER_TEMP/pinned.txt"; then
             echo "ok=true" >> "$GITHUB_OUTPUT"
           else
             mkdir -p .pipeline
             { echo "STATUS: blocked"; echo; cat "$RUNNER_TEMP/pinned.txt"
-              echo "Set ready again if the new text is right."; } > .pipeline/result.md
+              echo "Undo the edit, or set ready again if you wrote the issue yourself."; } > .pipeline/result.md
             echo "ok=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Write the prompt (the agent definition, then the issue and findings as data)

@@ -73,13 +73,14 @@ makes a safe stop. Scope is decided in its own ADR.
 
 This applies to every step that builds a feature: all of them except 1b.
 
-1. I write the requirements and the ADR with Claude Code. The Challenger attacks it (gate 1a).
+1. I write the requirements, the ADR and the **CR list** (`docs/crs/ADR-NNNN.toml`) with Claude Code, in one
+   pull request. The Challenger attacks all of it. When I have accepted the ADR I do **not** merge yet.
 2. I write the **hidden exam**: about 10 hard scenarios, before the build starts. It stays out of
    the repo, the issues and the pull requests until the step is merged, because the agents can read
    all of those. Its **SHA-256 goes into the week file before the build**, so a reader can check
    that the exam came first.
-3. The Planner breaks the ADR down into CRs. I approve the list (gate 1b).
-4. The Builder and the Inspector run. I handle my gates in batches (gate 2).
+3. I merge that pull request. This approves the design and every CR, and the Builder starts at once.
+4. The Builder and the Inspector run, one CR after the other. I approve each pull request (gate 2).
 5. After the last merge, the exam is turned into tests and run on that commit.
 6. I record the score. After 1a, and at the end of each stage, I publish a short post.
 

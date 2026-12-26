@@ -21,14 +21,15 @@ NAMES = {
     "route": "The Dispatcher (routing)", "settle": "The Dispatcher (routing a result)",
     "settle-rework": "The Dispatcher (routing a result)", "builder": "The Builder",
     "builder-rework": "The Builder (rework)", "inspector": "The Inspector",
-    "planner": "The Planner", "challenger-design": "The Challenger",
-    "challenger-breakdown": "The Challenger (breakdown check)",
+    "pick": "The Dispatcher (picking the next CR)", "create-crs": "Creating the CRs",
+    "challenger-design": "The Challenger",
     "approval": "The request for your approval"}
 # builder.yml's publish job comments on its own failure, with the run link.
 REPORTS_ITSELF = {"builder", "builder-rework"}
 AGAIN = {
     "challenger-design": "To run it again, add the label `challenge`.",
     "approval": "The CR is reviewed; approve its pull request and merge it by hand.",
+    "create-crs": "Open the run and use \"Re-run failed jobs\"; CRs that exist are not made twice.",
     "route": "Nothing was started. Open the run and use \"Re-run failed jobs\"."}
 AGAIN_DEFAULT = "The run has the log; the issue's label shows the next step."
 
@@ -40,7 +41,8 @@ def failures(needs):
     for name in NAMES:
         job = needs.get(name) or {}
         outputs = job.get("outputs") or {}
-        crashed = job.get("result") in ("failure", "cancelled")
+        # A waiting `pick` is cancelled when a newer one arrives, and that one picks instead.
+        crashed = job.get("result") in (("failure",) if name == "pick" else ("failure", "cancelled"))
         said_so = "failed" in (outputs.get("result"), outputs.get("verdict"))
         if crashed or (said_so and name not in REPORTS_ITSELF):
             found.append(name)
@@ -49,9 +51,10 @@ def failures(needs):
 
 def target(needs, event_name, payload):
     """The issue or pull request to comment on: the route's, else the event's own."""
-    routed = ((needs.get("route") or {}).get("outputs") or {}).get("issue")
-    if routed:
-        return int(routed)
+    for job in ("pick", "route"):
+        routed = ((needs.get(job) or {}).get("outputs") or {}).get("issue")
+        if routed:
+            return int(routed)
     if event_name == "pull_request":
         return payload.get("number")
     if event_name in ("issues", "issue_comment"):

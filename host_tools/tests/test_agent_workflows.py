@@ -184,7 +184,7 @@ def test_only_one_job_picks_a_cr_and_it_runs_alone():
     assert "      group: cr-pick\n" in block and "cancel-in-progress: false" in block
     assert "dispatcher.py next" in block
     text = (WORKFLOWS / "dispatcher.yml").read_text(encoding="utf-8")
-    assert text.count("dispatcher.py next") == 1
+    assert text.count("python host_tools/dispatcher.py next") == 1
 
 
 def test_creating_the_crs_shares_no_group_so_it_is_never_dropped():

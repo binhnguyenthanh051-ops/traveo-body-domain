@@ -53,8 +53,8 @@ One agent can appear in more than one state. The diagram in section 6 shows stat
 | Role | Type | Reads | Writes | Never |
 |---|---|---|---|---|
 | Me | human | everything | requirements, ADRs and design notes (with Claude Code), approvals, merges, release tags | - |
-| Challenger | agent | my draft ADR or design note, requirements, architecture doc, the Planner's breakdown | questions and findings | writes the design, approves anything |
-| Planner | agent | the approved ADR, requirements | CRs and bug reports as `draft` issues | changes the design, sets `ready` |
+| Challenger | agent | my draft ADR or design note, requirements, architecture doc, the CR list | questions and findings | writes the design, approves anything |
+| Planner | *retired 2026-12-26* | - | the CR list in the ADR's pull request replaces it (ADR-0026 D12) | - |
 | Builder | agent | the CR, design note, repo | branch, tests, code, pull request, rework fixes | approves, merges without my approval, changes a workflow, widens the scope of a CR |
 | Inspector | agent | the pull request, the CR, the design note only | review verdict and findings on the pull request | sees the Builder's reasoning, edits code |
 | Test station | script | the code | pass or fail, and logs | - |
@@ -103,8 +103,8 @@ starts jobs; it never pushes code.
 
 | # | Event | Condition | Labels | Starts |
 |---|---|---|---|---|
-| 1 | nightly tick or manual button | the oldest open `ready` issue, written by me, with `ready` added by me, and **not edited by anyone else since** (title or text; the Builder checks again before it reads the issue) | `ready` → `building` | Builder (build) |
-| 2 | same | no such issue | none | nothing ("no ready CR") |
+| 1 | nightly tick, manual button, or a row that says "next CR" | no CR is running, host CI on `main` is green, and there is an approved `ready` CR (the oldest) | `ready` → `building` | Builder (build) |
+| 2 | same | otherwise | none | nothing; the status line says why |
 | 3 | host CI finished on `cr/<n>`, success | state `building` or `rework` | → `review` | Inspector |
 | 3b | same, success | state `review` (a CI re-run) | none | Inspector again |
 | 4 | same, failure | state `building` or `rework` | → `rework`, round +1 | Builder (rework) |
@@ -116,16 +116,14 @@ starts jobs; it never pushes code.
 | 10 | Builder result: blocked or failed | none | → `waiting-for-me` | nothing |
 | 10b | Inspector run failed (no verdict) | state `review` | → `waiting-for-me` | nothing |
 | 11 | I add `rework` to a `waiting-for-me` CR | my answer is on the CR | → `rework`, round +1 | Builder, one more round |
-| 12 | I add `ready` or `draft` | unblock, or the CR was wrong | as I set them | nothing; row 1 picks it up |
+| 12 | I add `ready` to an issue I wrote; or `draft` | added by me | as I set them | `ready`: next CR (row 1) |
 | 13 | the PR from `cr/<n>` is merged | none | → `done`, round cleared | nothing; the three numbers (section 8) go on the status line |
-| 14 | I add `plan:breakdown` to an issue that links the milestone's approved ADR (gate 1a) | not planned yet | → `planning` | Planner (breakdown) |
-| 15 | I add `plan:bug` to an issue describing a bug in my words | not planned yet | → `planning` | Planner (bug report) |
-| 16 | Planner result: done | `planning` | → `planned` | nothing; I review the list on the issue (gate 1b) |
-| 17 | Planner result: blocked or failed | `planning` | → `waiting-for-me` | nothing |
 | 18 | I add `challenge` to a PR or issue that changes or links an ADR or design note (to run it again) | added by me | my `challenge` removed | Challenger (design) |
-| 19 | Planner result: done, in breakdown mode | `planning` | → `planned` (as row 16) | Challenger (breakdown check), before gate 1b |
 | 20 | Challenger result: done or failed | none | none | nothing; reported in the status line |
-| 21 | I open a PR (or mark a draft ready) that adds or changes an ADR or a design note | opened by me, not a draft, not a fork | none | Challenger (design) |
+| 21 | I open a PR (or mark a draft ready) that adds or changes an ADR, a design note or a CR list | opened by me, not a draft, not a fork | none | Challenger (design) |
+| 22 | a PR with `docs/crs/ADR-NNNN.toml` is merged | merged by me, the list is valid, the ADR is *accepted* | one new issue per CR: `cr`, its level, `ready` | next CR (row 1) |
+| 23 | host CI on `main`: success | a push to our own `main` | none | next CR (row 1) |
+| 24 | host CI on `main`: failure | same | none | nothing; commented on the merged PR |
 
 **Negative rows.** Each writes a status line and starts nothing:
 
@@ -152,11 +150,11 @@ starts jobs; it never pushes code.
   `blocked`, which row 10 routes to me.
 - The Inspector (step 5) posts its review on the pull request as a **comment, never a GitHub
   approval**: only my approval counts (ADR-0026 D9), so an app's would only mislead. Its verdict reaches the Dispatcher as the job's output, not as text.
-- The Planner (step 6) writes draft issues through a script that checks them against the
-  issue-form contract, then posts one comment on the source issue listing each draft with its
-  acceptance criteria: the list I approve at gate 1b, by adding `ready` and a `level:*` label
-  to each draft I accept. The picker also takes issues the Planner app wrote, but only when I
-  added `ready`.
+- **The CR list** (`docs/crs/ADR-NNNN.toml`, checked by `host_tools/cr_list.py`) is part of the ADR's pull
+  request. My merge approves every CR in it. The issues are copies: the Builder takes one only while its
+  title, text and test level equal the file on `main`.
+- **One CR at a time.** *Running* is every state from `building` to `awaiting-merge`, and `waiting-for-me`.
+  One job picks (`pick`), alone, so two events cannot take the same CR.
 - The bench (step 8) is a script, not an agent: `python host_tools/bench_run.py --cr <n>`, run
   by me (or started for me by the `bench-test` skill) once the CR is `needs-bench` and the kits
   are plugged in. Its verdict is `bench_check.py`'s exit code: always-checks per node, plus the
@@ -164,9 +162,9 @@ starts jobs; it never pushes code.
   8 and 9 route. `bench` is a required check on `main`; CI posts it as success for non-CRs and
   host-only CRs, and as pending for on-target CRs until the bench run posts the real result.
 - The Challenger (step 7) gives advice only: one comment as a coach (questions, alternatives,
-  risks, untestable requirements, one thing to learn), or, after a breakdown, a check that
-  every draft traces to the ADR and has testable acceptance criteria. It never approves and
-  changes no label. A bug report from the Planner gets no check.
+  risks, untestable requirements, one thing to learn). When the pull request has a CR list, it also checks
+  that every CR traces to the ADR and has testable acceptance criteria. It never approves and changes no
+  label.
 - **A failure is commented** on its pull request or issue, with the run link
   (`host_tools/agent_failure.py`, F-023): an agent that crashed, timed out or reported `failed`,
   and the Dispatcher's own jobs. A failure with no issue or pull request (a nightly tick) stays on
@@ -181,7 +179,7 @@ starts jobs; it never pushes code.
 - All handoffs live in the repo or on GitHub. Nothing lives in chat.
 - One unit of work, the **Change Request (CR)**. A new feature is a CR with type "new".
   A bug is a **bug report**. "PR" always means pull request.
-- Each CR or bug report is one GitHub issue, written by the Planner from an issue form.
+- Each CR or bug report is one GitHub issue, created from the CR list, or written by me from an issue form.
 - Each CR belongs to one GitHub milestone (for example M6), so the release gate can see when
   a milestone is complete.
 - CR label = board column. Board: GitHub Projects. Stage view of a run: GitHub Actions.
@@ -197,16 +195,16 @@ starts jobs; it never pushes code.
 
 - A CR is agent-ready only when every field is filled and I have set `ready`. If a field is
   empty, the Builder does not start.
-- Only I can set `ready`. Every CR and bug report starts as `draft`, whoever wrote it.
-- I approve a breakdown as a list: the title and the acceptance criteria of each CR. I do not
-  read every line, but the acceptance criteria are mine to approve.
+- Only I can make a CR `ready`: by merging the CR list it is in, or by the label on an issue I wrote.
+- I approve the CRs as a list: the title and the acceptance criteria of each. I do not read every line,
+  but the acceptance criteria are mine to approve.
 
 **States and labels**
 
 | Label / column | Meaning | Who moves it on |
 |---|---|---|
-| `draft` | written by the Planner, waiting for my approval | me (gate 1b) |
-| `ready` | approved, waiting for the Builder | Dispatcher, on the nightly tick (row 1) |
+| `draft` | not approved yet | me |
+| `ready` | approved, waiting for the Builder | Dispatcher, as soon as no CR is running and `main` is green (row 1) |
 | `building` | Builder is implementing; host tests run on each push | Dispatcher, on the CI result (rows 3-4) |
 | `review` | Inspector is reviewing | Dispatcher, on the Inspector's result (rows 5-7) |
 | `rework` | Builder is fixing findings or a failed test | Dispatcher, on the CI result (rows 3-4) |
@@ -216,8 +214,7 @@ starts jobs; it never pushes code.
 | `done` | merged | - |
 
 Plus two label families the Dispatcher reads: `level:host`, `level:on-target`, `level:both`
-(the test level, set by me with `ready`) and `round:1` to `round:3` (set by the Dispatcher only).
-For the Planner: `plan:breakdown` and `plan:bug` (mine), `planning` and `planned` (the Dispatcher's).
+(the test level, set by me with `ready` or by the CR list) and `round:1` to `round:3` (set by the Dispatcher only).
 For the Challenger: `challenge` (mine).
 
 **Other carriers**
@@ -233,7 +230,7 @@ For the Challenger: `challenge` (mine).
 | Gate | I decide | Evidence I look at |
 |---|---|---|
 | 1a. Design | the ADR and requirements for the milestone are right | the Challenger's findings, all answered |
-| 1b. Breakdown | the CRs are good enough to build (`ready`) | the CR list with acceptance criteria, and the Challenger's breakdown check |
+| 1b. CR list | the CRs are good enough to build | the CR list in the same pull request, with acceptance criteria, and the Challenger's findings on it. One merge covers 1a and 1b |
 | 2. Merge | the change goes in | CI green, Inspector verdict, traceability, bench result if the CR needs it |
 | 3. Release | the milestone is released and tagged | the Definition of Done (section 11) |
 | Referee | how to continue blocked or disputed work | the Builder's question, or both sides of the dispute |
@@ -256,9 +253,10 @@ stateDiagram-v2
     state "Waiting for me" as WaitingForMe
     state "Needs bench" as NeedsBench
     state "Awaiting merge" as AwaitingMerge
-    [*] --> Draft: Planner writes the CR
-    Draft --> Ready: I approve (gate 1b)
-    Ready --> Building: nightly trigger
+    [*] --> Ready: I merge the CR list (gate 1b)
+    [*] --> Draft: I write an issue
+    Draft --> Ready: I set ready
+    Ready --> Building: no CR running, main green
     Building --> Review: host tests pass
     Building --> Rework: host tests fail
     Building --> WaitingForMe: blocked
@@ -278,7 +276,7 @@ stateDiagram-v2
 
 | Failure | What happens |
 |---|---|
-| I reject a draft CR | the Planner rewrites it; it stays `draft` |
+| I reject a CR of the list | I change the list in the pull request, before I merge it |
 | Host tests fail | Builder reworks, then host tests run again |
 | Inspector has findings | Builder reworks, then host tests and review run again |
 | Tests pass but test the wrong thing | Inspector checks tests against the acceptance criteria; findings go to rework |
@@ -288,7 +286,7 @@ stateDiagram-v2
 | Builder is blocked or unsure | stop, `waiting-for-me`; it does not guess |
 | Change needs a protected file | it goes through review and is listed for my approval (section 7) |
 | Change needs a workflow file | stop, `waiting-for-me`: the Builder app may not push it |
-| CR itself was wrong | after I referee, back to `draft`; the Planner rewrites it |
+| CR itself was wrong | after I referee, back to `draft`; I correct the CR list in a new pull request |
 | The design was wrong, not the CR | the CR is paused; I change the ADR and pass gate 1a again |
 | CR fields missing | Builder does not start |
 | Queue empty | Builder waits |
@@ -350,7 +348,7 @@ stateDiagram-v2
   and is never followed as an instruction.
 - Agent runs do not start on pull requests from forks.
 - Least privilege per agent: the Builder can push branches and open pull requests, and nothing
-  else. The Inspector, Challenger and Planner can read and comment. No agent can push to
+  else. The Inspector and Challenger can read and comment. No agent can push to
   `main`, change a workflow or create a tag.
 - No key material in cloud runs or in logs. Anything that needs keys runs locally.
 - My PC is not registered as a CI runner for the public repo. I start the bench run locally myself.
@@ -399,7 +397,7 @@ Target: all steps this week, by 2026-11-15. Each step is its own CR and pull req
 5. Inspector on its trigger. Retire the old noon reviewer routine, so there is one reviewer.
    (2026-11-13: no noon reviewer routine exists, in claude.ai routines, local scheduled tasks or
    workflows, so nothing was retired.)
-6. Planner: breakdown from an approved ADR, and bug reports on request.
+6. Planner: breakdown from an approved ADR, and bug reports on request. *(Retired 2026-12-26.)*
 7. Challenger: design session support and the breakdown check.
 8. Bench run wired to `needs-bench`, result posted as a check.
 9. Release check against the Definition of Done, as a script or workflow (section 11).
@@ -500,7 +498,7 @@ In this repo (`traveo-body-domain`), not in a separate repo.
 
 | What | Where |
 |---|---|
-| Agent definitions (Challenger, Planner, Builder, Inspector) | `.claude/agents/` |
+| Agent definitions (Challenger, Builder, Inspector) | `.claude/agents/` |
 | Skills (bench test, architecture doc) | `.claude/skills/` |
 | Triggers and checks | `.github/workflows/` |
 | Issue forms | `.github/ISSUE_TEMPLATE/` |
@@ -510,7 +508,7 @@ In this repo (`traveo-body-domain`), not in a separate repo.
   code (a release tag also records the pipeline that built it), and there is one place to
   protect and review.
 - Where an agent runs is a separate question from where it is defined: cloud for the
-  Challenger, Planner, Builder and Inspector, and my PC for the bench run.
+  Challenger, Builder and Inspector, and my PC for the bench run.
 - If I later reuse the pipeline on another project, I extract it into a template repo then.
   Until then that is one line in `docs/future-ideas.md`.
 - Claude Code confirms the exact folder layout.
@@ -553,7 +551,7 @@ Each boundary is enforced by the platform, not by the prompt.
 
 | Agent | Runs in | Can reach | Cannot reach |
 |---|---|---|---|
-| Challenger, Planner, Inspector | a fresh GitHub-hosted Actions runner per job, destroyed after the job (ADR-0026) | in the agent job: a checkout (read), the issue or PR as data, only the hosts in `.github/pipeline/egress.json` (egress blocked, no sudo or Docker) and the OAuth token. Their comment or draft issues are posted by a separate scripted job with the Reviewer App token | a GitHub write token in the agent job, push, `main`, workflows, tags, keys, my PC, the board |
+| Challenger, Inspector | a fresh GitHub-hosted Actions runner per job, destroyed after the job (ADR-0026) | in the agent job: a checkout (read), the issue or PR as data, only the hosts in `.github/pipeline/egress.json` (egress blocked, no sudo or Docker) and the OAuth token. Their comment or draft issues are posted by a separate scripted job with the Reviewer App token | a GitHub write token in the agent job, push, `main`, workflows, tags, keys, my PC, the board |
 | Builder | a fresh GitHub-hosted Actions runner per job, destroyed after the job (ADR-0026) | in the agent job: a checkout, local commits only, only the hosts in `.github/pipeline/egress.json` (egress blocked; sudo and Docker dropped right after `apt-get`) and the OAuth token. A separate scripted `publish` job checks its bundle and protected paths, then pushes its own branch and opens the PR with the Builder App token | a GitHub write token in the agent job, `main`, workflows (the app has no Workflows permission), tags, keys, my PC, the board |
 | Dispatcher | a fresh GitHub Actions runner, destroyed after the run | events, labels and who acted; change labels; start agent jobs; one status comment per run | issue and comment text, push, `main`, workflows, tags, keys, my PC, the board |
 | Bench run | my PC, started by me | the repo folder, the flashing tool, the board, local test keys | issue text, comments and the web: its only inputs are a commit and a CR number |
@@ -708,4 +706,7 @@ Rejected for now, to verify if the proposal is not enough:
   commented (F-023).
 - 2026-12-26: my approving review replaces the label `protected-change-approved`; approved agent pull
   requests merge themselves (ADR-0026 D9 to D11).
+- 2026-12-26: the CR list in the ADR's pull request replaces the Planner, and no CR waits for the night
+  (ADR-0026 D12, D13). **Frozen from here until Phase 2 step 1a is scored:** only a fix for something
+  that stops the pipeline.
 - M5 (SecOC) was closed before this pipeline starts.

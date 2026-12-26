@@ -7,9 +7,10 @@ the CR's state to the next step (section 6), says which agent to start, and writ
 status line, also when it does nothing.
 
     python host_tools/dispatcher.py decide --event-name <name> --event-path <file> --owner <login> [--paused]
+    python host_tools/dispatcher.py next --owner <login> [--paused]
     python host_tools/dispatcher.py settle --issue <n> --owner <login> (--builder <result> | --inspector <verdict>) [--paused]
 
-Both print the decision as JSON: {"issue", "add", "remove", "start", "line"}. The workflow
+Both print the decision as JSON: {"issue", "add", "remove", "start", "line", "comment"}. The workflow
 applies the label changes and starts the agent job named in "start" (build, rework, inspect).
 """
 import argparse
@@ -26,14 +27,12 @@ import cr_queue  # noqa: E402
 
 STATES = ("draft", "ready", "building", "review", "rework", "needs-bench",
           "awaiting-merge", "waiting-for-me", "done")
-GATE_LABELS = {"ready", "rework", "draft",
-               "plan:breakdown", "plan:bug", "challenge"}
-PLAN_LABELS = {"plan:breakdown": "plan-breakdown", "plan:bug": "plan-bug"}
 CAP = 2                 # rework rounds before the owner referees
 REFEREE_ROUND = CAP + 1  # the one extra round after the owner's answer
 CR_BRANCH = re.compile(r"cr/(\d+)")
 # Row 21: the documents the Challenger reviews when the owner opens a pull request.
-DESIGN_DOC = re.compile(r"docs/architecture/decisions/ADR-\d{4}[^/]*\.md|docs/design/.+\.md")
+DESIGN_DOC = re.compile(r"docs/architecture/decisions/ADR-\d{4}[^/]*\.md|docs/design/.+\.md"
+                        r"|docs/crs/ADR-\d{4}\.toml")
 
 
 @dataclasses.dataclass
@@ -43,6 +42,7 @@ class Decision:
     remove: list
     start: str | None    # "build" | "rework" | "inspect" | "request-approval" | ... | None
     line: str
+    comment: dict | None = None      # {"issue", "body"}: said where the owner looks
 
     def as_dict(self):
         return dataclasses.asdict(self)
@@ -64,8 +64,13 @@ def _decide(issue, labels, add=(), remove=(), start=None, line=""):
                     f"#{issue}: {line}" if issue else line)
 
 
-def _nothing(issue, line):
-    return Decision(issue, [], [], None, f"#{issue}: {line}" if issue else line)
+def _nothing(issue, line, comment=None):
+    return Decision(issue, [], [], None, f"#{issue}: {line}" if issue else line, comment)
+
+
+def _next(line):
+    """Look for the next CR. A job of its own picks it (`next`), one at a time."""
+    return Decision(None, [], [], "next-cr", line)
 
 
 def _failed(issue, labels, state, why):
@@ -112,11 +117,6 @@ def route(event, labels, owner, paused):
         if label == "challenge":
             return _decide(issue, labels, remove={"challenge"}, start="challenge-design",
                            line="challenge: the Challenger reviews the design")
-        if label in PLAN_LABELS:
-            if "planning" in labels or "planned" in labels:
-                return _nothing(issue, f"'{label}' ignored: the issue is already planned")
-            return _decide(issue, labels, add={"planning"}, remove={label},
-                           start=PLAN_LABELS[label], line=f"{label}: planning")
         if label == "rework" and "waiting-for-me" in labels:
             r = _round(labels)
             rounds = {l for l in labels if l.startswith("round:")}
@@ -124,14 +124,32 @@ def route(event, labels, owner, paused):
                            remove={"waiting-for-me"} | rounds, start="rework",
                            line=f"owner answered: one more round (round {r + 1})")
         if label == "ready":
-            return _nothing(issue, "ready: queued for the next tick")
+            return _next(f"#{issue}: ready")
         return _nothing(issue, f"label '{label}' by the owner: nothing to route")
 
     if kind == "tick":
-        if issue is None:
-            return _nothing(None, "no ready CR")
-        return _decide(issue, labels, add={"building"}, remove={"ready"}, start="build",
-                       line="building")
+        return _next("tick")
+
+    if kind == "main_ci":
+        if not event["push"] or not event["same_repo"]:
+            return _nothing(None, "host CI on a branch called main, not our push: ignored")
+        if event["conclusion"] == "success":
+            return _next("main is green")
+        line = f"host CI on main: {event['conclusion']}, no new CR starts"
+        body = (f"**Host CI failed on `main` after this merge** ({event['conclusion']}). No new CR "
+                f"starts until it is green. [Open the run]({event.get('url')})")
+        return _nothing(None, line, {"issue": event["pr"], "body": body} if event.get("pr") else None)
+
+    # @impl ADR-0026 D12 : only the owner's merge of a CR list creates CRs
+    if kind == "merged_pr":
+        if not event["same_repo"]:
+            return _nothing(issue, "merge from a fork ignored")
+        if not event.get("lists"):
+            return _nothing(issue, "merged, no CR list in it")
+        if event["merged_by"] != owner:
+            why = f"merged by {event['merged_by']}, not the owner: no CR created from its list"
+            return _nothing(issue, why, {"issue": issue, "body": f"This pull request was {why}."})
+        return _decide(issue, labels, start="create-crs", line="CR list merged by the owner")
 
     # @impl ADR-0026 D8 : CI results and merges from a fork never route
     if kind in ("ci", "merged") and not event.get("same_repo", False):
@@ -182,18 +200,6 @@ def route(event, labels, owner, paused):
         return _decide(issue, labels, add={"waiting-for-me"}, remove={state} if state else (),
                        line=f"Builder {event['result']}: waiting for the owner")
 
-    if kind == "planner":
-        if "planning" not in labels:
-            return _nothing(issue, "Planner result ignored: the issue is not planning")
-        if event["result"] == "done":
-            check = event.get("mode") == "plan-breakdown"
-            return _decide(issue, labels, add={"planned"}, remove={"planning"},
-                           start="challenge-breakdown" if check else None,
-                           line="planned: review the list on the issue (gate 1b)"
-                                + ("; the Challenger checks the breakdown first" if check else ""))
-        return _decide(issue, labels, add={"waiting-for-me"}, remove={"planning"},
-                       line=f"Planner {event['result']}: waiting for the owner")
-
     if kind == "merged":
         clear = {s for s in STATES if s in labels} | {l for l in labels if l.startswith("round:")}
         return _decide(issue, labels, add={"done"}, remove=clear, line="merged: done")
@@ -219,6 +225,11 @@ def facts(event_name, payload):
     repo = payload.get("repository", {}).get("full_name")
     if event_name == "workflow_run":
         run = payload["workflow_run"]
+        if run.get("head_branch") == "main":
+            return {"kind": "main_ci", "conclusion": run["conclusion"],
+                    "push": run.get("event") == "push", "sha": run.get("head_sha"),
+                    "same_repo": (run.get("head_repository") or {}).get("full_name") == repo,
+                    "url": run.get("html_url")}
         issue = _cr_number(run.get("head_branch"))
         if issue is None:
             return None
@@ -235,8 +246,12 @@ def facts(event_name, payload):
     if event_name == "pull_request":
         pr = payload["pull_request"]
         issue = _cr_number(pr["head"]["ref"])
-        if not pr.get("merged") or issue is None:
+        if not pr.get("merged"):
             return None
+        if issue is None:
+            return {"kind": "merged_pr", "issue": payload.get("number"),
+                    "merged_by": (pr.get("merged_by") or {}).get("login"),
+                    "same_repo": (pr["head"].get("repo") or {}).get("full_name") == repo}
         return {"kind": "merged", "issue": issue,
                 "same_repo": (pr["head"].get("repo") or {}).get("full_name") == repo,
                 "merged_at": pr.get("merged_at")}
@@ -297,11 +312,9 @@ def main(argv=None, gh=run_gh):
     who = p_settle.add_mutually_exclusive_group(required=True)
     who.add_argument("--builder", choices=["done", "blocked", "failed"])
     who.add_argument("--inspector", choices=["approve", "changes", "failed"])
-    who.add_argument("--planner", choices=["done", "blocked", "failed"])
-    p_settle.add_argument("--mode", default=None, help="the Planner's mode (plan-breakdown, plan-bug)")
-    p_decide.add_argument("--planner-login", default=None,
-                          help="the Planner app's login; its issues count as authored")
-    for p in (p_decide, p_settle):
+    p_next = sub.add_parser("next", help="take the next CR, if one may start")
+    p_next.add_argument("--root", type=pathlib.Path, default=cr_queue.cr_list.ROOT)
+    for p in (p_decide, p_settle, p_next):
         p.add_argument("--owner", required=True)
         p.add_argument("--paused", action="store_true")
     args = parser.parse_args(argv)
@@ -312,8 +325,14 @@ def main(argv=None, gh=run_gh):
         if event is None:
             decision = _nothing(None, f"{args.event_name} event: not a pipeline event")
         else:
-            if event["kind"] == "tick" and not args.paused:
-                event["issue"], _ = cr_queue.pick(gh, args.owner, planner=args.planner_login)
+            if event["kind"] == "merged_pr" and not args.paused and event["same_repo"]:
+                event["lists"] = [f["filename"] for f in pull_files(gh, event["issue"])
+                                  if f.get("status") != "removed"
+                                  and cr_queue.cr_list.LIST_FILE.fullmatch(f["filename"])]
+            if (event["kind"] == "main_ci" and event["conclusion"] != "success"
+                    and event["push"] and event["same_repo"]):
+                pulls = json.loads(gh(["api", f"repos/{{owner}}/{{repo}}/commits/{event['sha']}/pulls"]))
+                event["pr"] = pulls[0]["number"] if pulls else None
             if (event["kind"] == "opened" and not args.paused and event["same_repo"]
                     and event["actor"] == args.owner):
                 event["design"] = changes_design(pull_files(gh, event["issue"]))
@@ -321,14 +340,19 @@ def main(argv=None, gh=run_gh):
             decision = route(event, labels, args.owner, args.paused)
             if event["kind"] == "merged" and "done" in decision.add:
                 decision.line += "; " + merge_numbers(gh, event, args.owner)
+    elif args.command == "next":
+        if args.paused:
+            decision = _nothing(None, "paused (PIPELINE_PAUSED): no CR started")
+        else:
+            number, why = cr_queue.next_cr(gh, args.owner, args.root)
+            decision = (_nothing(None, why) if number is None else
+                        _decide(number, {"ready"}, add={"building"}, remove={"ready"},
+                                start="build", line="building"))
     else:
         if args.builder:
             event = {"kind": "builder", "issue": args.issue, "result": args.builder}
-        elif args.inspector:
-            event = {"kind": "inspector", "issue": args.issue, "verdict": args.inspector}
         else:
-            event = {"kind": "planner", "issue": args.issue, "result": args.planner,
-                     "mode": args.mode}
+            event = {"kind": "inspector", "issue": args.issue, "verdict": args.inspector}
         decision = route(event, issue_labels(gh, args.issue), args.owner, args.paused)
     print(json.dumps(decision.as_dict()))
     return 0

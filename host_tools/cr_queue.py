@@ -2,15 +2,16 @@
 """The Builder's work queue, and the "is the text still the approved one" check.
 
     python host_tools/cr_queue.py pick --owner <login>
-    python host_tools/cr_queue.py text-unchanged --owner <login> --issue <n>
+    python host_tools/cr_queue.py approved --owner <login> --issue <n>
 
 `pick` prints JSON for the workflow: {"issue": <number or null>, "skipped": [[n, reason]]}.
 It takes the oldest open issue labelled `ready` that is agent-ready by its metadata
-(docs/design/agent-pipeline.md section 3): written by the owner or the Planner app, typed `cr` or `bug`, and
-`ready` added by the owner. It reads labels, authors and timelines, never issue text: an empty
-form field is the Builder's to report, as `blocked`. It only reads GitHub.
+(docs/design/agent-pipeline.md section 3): typed `cr` or `bug`, and approved. An issue the owner
+wrote is approved by the owner's `ready`; one created from a CR list, by the merged list itself
+(cr_list.py). `next_cr` adds: nothing starts while a CR is running or main is not green.
+It only reads GitHub.
 
-`text-unchanged` exits 0 when no one but the owner edited the issue since the owner's `ready`.
+`approved` exits 0 when the issue still is what the owner approved, 1 with the reason otherwise.
 An app token can add labels, so the presence of `ready` is not the owner's approval; its
 timeline is (ADR-0026).
 
@@ -18,8 +19,12 @@ Both talk to GitHub through the `gh` CLI, in the repository of the current direc
 """
 import argparse
 import json
+import pathlib
 import subprocess
 import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import cr_list  # noqa: E402
 
 ISSUES_API = "repos/{owner}/{repo}/issues"
 
@@ -88,7 +93,25 @@ def timeline(gh, number):
     return json.loads(gh(["api", "--paginate", f"{ISSUES_API}/{number}/timeline?per_page=100"]))
 
 
-def pick(gh, owner, planner=None):
+def refusal(gh, item, owner, root):
+    """Why the Builder may not take this `ready` issue, or None. The one approval check: the
+    picker and the Builder job both use it."""
+    who = last_labeler(events := timeline(gh, item["number"]), "ready")
+    if item["user"]["login"] == cr_list.ACTIONS_BOT:
+        # @impl ADR-0026 D12 : approved by the owner's merge of the CR list, not by a label
+        if who not in (owner, cr_list.ACTIONS_BOT):
+            return f"ready was set by {who}, not the owner or the Dispatcher"
+        return cr_list.mismatch(item, root)
+    if item["user"]["login"] != owner:
+        return "not written by the owner or created from a CR list"
+    if who != owner:
+        return f"ready was set by {who}, not the owner"
+    if edits := edited_after_ready(events, content_edits(gh, item["number"]), owner):
+        return "edited after the owner's ready: " + ", ".join(f"{what} by {w}" for w, what in edits)
+    return None
+
+
+def pick(gh, owner, root=cr_list.ROOT):
     """Return (issue number or None, [(number, reason) for each ready issue skipped])."""
     listed = json.loads(gh(["api", f"{ISSUES_API}?state=open&labels=ready"
                                    "&sort=created&direction=asc&per_page=100"]))
@@ -99,17 +122,36 @@ def pick(gh, owner, planner=None):
         number = item["number"]
         names = {label["name"] for label in item["labels"]}
         kinds = [k for k in ("cr", "bug") if k in names]
-        if item["user"]["login"] not in {owner, planner} - {None}:
-            skipped.append((number, "not written by the owner or the Planner"))
-        elif len(kinds) != 1:
+        if len(kinds) != 1:
             skipped.append((number, "neither cr nor bug" if not kinds else "both cr and bug"))
-        elif (who := last_labeler(events := timeline(gh, number), "ready")) != owner:
-            skipped.append((number, f"ready was set by {who}, not the owner"))
-        elif edits := edited_after_ready(events, content_edits(gh, number), owner):
-            skipped.append((number, f"text edited by {edits[0][0]} after ready"))
+        elif reason := refusal(gh, item, owner, root):
+            skipped.append((number, reason))
         else:
             return number, skipped
     return None, skipped
+
+
+RUNNING = ("building", "review", "rework", "needs-bench", "awaiting-merge", "waiting-for-me")
+MAIN_CI = "repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1"
+
+
+# @impl ADR-0026 D13 : one CR at a time, and only on a green main
+def next_cr(gh, owner, root=cr_list.ROOT):
+    """Return (issue number, "") for the CR to build now, or (None, why nothing starts)."""
+    for item in json.loads(gh(["api", "--paginate", f"{ISSUES_API}?state=open&per_page=100"])):
+        state = next((l["name"] for l in item["labels"] if l["name"] in RUNNING), None)
+        if state and "pull_request" not in item:
+            return None, f"#{item['number']} is {state}: one CR at a time"
+    runs = json.loads(gh(["api", MAIN_CI]))["workflow_runs"]
+    if not runs or runs[0]["status"] != "completed":
+        return None, "host CI on main is not finished yet"
+    if runs[0]["conclusion"] != "success":
+        return None, f"host CI on main: {runs[0]['conclusion']}, no new CR until it is green"
+    number, skipped = pick(gh, owner, root)
+    if number is None:
+        why = "; ".join(f"#{n} skipped: {reason}" for n, reason in skipped)
+        return None, "no ready CR" + (f" ({why})" if why else "")
+    return number, ""
 
 
 def run_gh(args, stdin=None):
@@ -122,25 +164,20 @@ def main(argv=None, gh=run_gh):
     sub = parser.add_subparsers(dest="command", required=True)
     p_pick = sub.add_parser("pick", help="print the CR the Builder takes next, as JSON")
     p_pick.add_argument("--owner", required=True, help="the owner's GitHub login")
-    p_pick.add_argument("--planner", default=None, help="the Planner app's login (<slug>[bot])")
-    p_text = sub.add_parser("text-unchanged",
-                            help="exit 0 if no one but the owner edited the issue since ready")
+    p_text = sub.add_parser("approved", help="exit 0 if the issue is what the owner approved")
     p_text.add_argument("--owner", required=True)
     p_text.add_argument("--issue", required=True, type=int)
     args = parser.parse_args(argv)
 
     if args.command == "pick":
-        number, skipped = pick(gh, args.owner, planner=args.planner)
+        number, skipped = pick(gh, args.owner)
         print(json.dumps({"issue": number, "skipped": [list(s) for s in skipped]}))
         return 0
 
-    edits = edited_after_ready(timeline(gh, args.issue), content_edits(gh, args.issue), args.owner)
-    if not edits:
-        print(f"OK: #{args.issue} is unchanged since the owner's ready.")
-        return 0
-    print(f"FAIL: #{args.issue} was edited after the owner's ready: " +
-          ", ".join(f"{what} by {who}" for who, what in edits))
-    return 1
+    item = json.loads(gh(["api", f"{ISSUES_API}/{args.issue}"]))
+    reason = refusal(gh, item, args.owner, cr_list.ROOT)
+    print(f"FAIL: #{args.issue}: {reason}." if reason else f"OK: #{args.issue} is what the owner approved.")
+    return 1 if reason else 0
 
 
 if __name__ == "__main__":
