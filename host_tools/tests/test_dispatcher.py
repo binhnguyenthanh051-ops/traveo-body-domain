@@ -62,7 +62,7 @@ def test_row4_ci_failure_goes_to_rework_round_1_and_starts_the_builder():
 def test_row5_approve_on_a_host_cr_awaits_the_merge():
     d = route({"kind": "inspector", "issue": 43, "verdict": "approve"}, ["review", "level:host"])
     assert labels_after(["review", "level:host"], d) == {"awaiting-merge", "level:host"}
-    assert d.start is None
+    assert d.start == "request-approval"      # ADR-0026 D10
 
 
 @pytest.mark.parametrize("level", ["level:on-target", "level:both"])
@@ -87,6 +87,7 @@ def test_row7_findings_go_to_rework_and_start_the_builder():
 def test_row8_bench_pass_awaits_the_merge():
     d = route({"kind": "bench", "issue": 43, "conclusion": "success"}, ["needs-bench"])
     assert labels_after(["needs-bench"], d) == {"awaiting-merge"}
+    assert d.start == "request-approval"
 
 
 def test_row9_bench_fail_goes_to_rework():
@@ -97,7 +98,7 @@ def test_row9_bench_fail_goes_to_rework():
 
 # --- row 10: the Builder's own result ---------------------------------------------------
 
-@pytest.mark.parametrize("result", ["blocked", "protected", "failed"])
+@pytest.mark.parametrize("result", ["blocked", "failed"])
 def test_row10_builder_blocked_waits_for_the_owner(result):
     d = route({"kind": "builder", "issue": 43, "result": result}, ["building"])
     assert labels_after(["building"], d) == {"waiting-for-me"}
@@ -193,7 +194,7 @@ def test_fork_events_are_ignored(event):
     assert "fork" in d.line
 
 
-@pytest.mark.parametrize("label", ["ready", "rework", "protected-change-approved"])
+@pytest.mark.parametrize("label", ["ready", "rework", "challenge"])
 def test_a_gate_label_added_by_someone_else_is_ignored(label):
     d = route({"kind": "label", "issue": 43, "label": label, "actor": "stranger"},
               ["waiting-for-me", label])

@@ -20,7 +20,7 @@ def needs(**jobs):
     base = {"route": {"result": "success", "outputs": {"issue": "60"}}, "settle": SKIPPED,
             "builder": SKIPPED, "inspector": SKIPPED, "planner": SKIPPED,
             "challenger-design": SKIPPED, "challenger-breakdown": SKIPPED,
-            "builder-rework": SKIPPED, "settle-rework": SKIPPED}
+            "builder-rework": SKIPPED, "settle-rework": SKIPPED, "approval": SKIPPED}
     base.update({k.replace("_", "-"): v for k, v in jobs.items()})
     return base
 
@@ -44,7 +44,7 @@ def test_a_job_that_crashed_or_timed_out_is_a_failure(job, result):
 
 
 @pytest.mark.parametrize("outputs", [{"result": "done"}, {"result": "blocked"},
-                                     {"result": "protected"}, {"verdict": "changes"}])
+                                     {"verdict": "changes"}])
 def test_a_normal_result_is_no_failure(outputs):
     assert agent_failure.failures(needs(builder={"result": "success", "outputs": outputs})) == []
 
@@ -53,6 +53,12 @@ def test_a_builder_that_reported_its_own_failure_gets_no_second_comment():
     # builder.yml's publish job already comments with the run link.
     n = needs(builder={"result": "success", "outputs": {"result": "failed"}})
     assert agent_failure.failures(n) == []
+
+
+def test_a_failed_approval_request_tells_the_owner_to_merge_by_hand():
+    n = needs(approval={"result": "failure", "outputs": {}})
+    assert agent_failure.failures(n) == ["approval"]
+    assert "by hand" in agent_failure.comment(["approval"], RUN)
 
 
 def test_the_target_is_the_issue_the_route_named():

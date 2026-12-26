@@ -4,6 +4,7 @@ A pull request that touches a protected path fails, unless the owner added the l
 `protected-change-approved`. The list of protected paths lives in
 .github/pipeline/protected-paths.txt; these tests pin it against section 7, and pin the
 glob rules the checker uses to read it."""
+import json
 import pathlib
 import subprocess
 import sys
@@ -131,24 +132,79 @@ def test_no_protected_path_passes(tmp_path, capsys):
     assert "no protected path" in capsys.readouterr().out
 
 
-def test_a_protected_path_fails_and_names_the_file(tmp_path, capsys):
+# @test ADR-0026 D11 : protected paths are shown, not blocked
+def test_a_protected_path_is_listed_and_passes(tmp_path, capsys):
     rc = protected_paths.main(["--changed", changed(tmp_path, "README.md", "CLAUDE.md")])
     out = capsys.readouterr().out
-    assert rc == 1
-    assert "CLAUDE.md" in out and "README.md" not in out
-    assert "protected-change-approved" in out
-
-
-def test_the_label_lets_a_protected_path_pass(tmp_path, capsys):
-    rc = protected_paths.main(["--changed", changed(tmp_path, "CLAUDE.md"), "--approved"])
     assert rc == 0
-    assert "CLAUDE.md" in capsys.readouterr().out          # still listed, for the record
+    assert "CLAUDE.md" in out and "README.md" not in out
 
 
-def test_a_rename_out_of_a_protected_folder_is_caught(tmp_path):
+def test_a_rename_out_of_a_protected_folder_is_listed(tmp_path, capsys):
     # The workflow lists both names of a renamed file.
     path = changed(tmp_path, "docs/notes/agent-pipeline.md", "docs/design/agent-pipeline.md")
-    assert protected_paths.main(["--changed", path]) == 1
+    assert protected_paths.main(["--changed", path]) == 0
+    assert "docs/design/agent-pipeline.md" in capsys.readouterr().out
+
+
+class FakeGh:
+    def __init__(self, comments=(), refuse=False):
+        self.comments, self.refuse, self.writes = list(comments), refuse, []
+
+    def __call__(self, args, stdin=None):
+        if "--method" not in args:
+            return json.dumps(self.comments)
+        if self.refuse:
+            raise subprocess.CalledProcessError(1, "gh", stderr="not accessible")
+        self.writes.append((args[args.index("--method") + 1], args[-1], json.loads(stdin)["body"]))
+        return "{}"
+
+
+BOT = {"login": "github-actions[bot]", "type": "Bot"}
+
+
+def run_with_comment(tmp_path, gh, *paths):
+    return protected_paths.main(["--changed", changed(tmp_path, *paths), "--pr", "90"], gh=gh)
+
+
+def test_the_list_is_one_comment_on_the_pull_request(tmp_path):
+    gh = FakeGh()
+    assert run_with_comment(tmp_path, gh, "CLAUDE.md", "README.md") == 0
+    (method, path, body), = gh.writes
+    assert method == "POST" and path.endswith("/issues/90/comments")
+    assert "`CLAUDE.md`" in body and "README.md" not in body
+
+
+def test_a_later_push_updates_that_comment(tmp_path):
+    old = {"id": 7, "user": BOT, "body": protected_paths.MARKER + "\nold"}
+    gh = FakeGh([old])
+    run_with_comment(tmp_path, gh, "CLAUDE.md")
+    (method, path, _), = gh.writes
+    assert method == "PATCH" and path.endswith("/issues/comments/7")
+
+
+def test_the_comment_says_when_no_protected_path_is_left(tmp_path):
+    gh = FakeGh([{"id": 7, "user": BOT, "body": protected_paths.MARKER + "\nold"}])
+    run_with_comment(tmp_path, gh, "README.md")
+    assert "no protected path" in gh.writes[0][2].lower()
+
+
+def test_nothing_protected_and_no_comment_yet_writes_nothing(tmp_path):
+    gh = FakeGh()
+    run_with_comment(tmp_path, gh, "README.md")
+    assert gh.writes == []
+
+
+def test_someone_elses_comment_with_the_marker_is_not_touched(tmp_path):
+    gh = FakeGh([{"id": 7, "user": {"login": "x", "type": "User"}, "body": protected_paths.MARKER}])
+    run_with_comment(tmp_path, gh, "CLAUDE.md")
+    assert gh.writes[0][0] == "POST"
+
+
+def test_a_refused_comment_does_not_fail_the_check(tmp_path, capsys):
+    # A fork's token can only read; the list is still in the job log.
+    assert run_with_comment(tmp_path, FakeGh(refuse=True), "CLAUDE.md") == 0
+    assert "CLAUDE.md" in capsys.readouterr().out
 
 
 def test_an_empty_list_fails_closed(tmp_path, capsys):

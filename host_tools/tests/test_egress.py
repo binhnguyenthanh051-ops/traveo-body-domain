@@ -18,7 +18,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 EGRESS = ROOT / ".github" / "pipeline" / "egress.json"
 AGENT_WORKFLOWS = ["dispatcher.yml", "builder.yml", "inspector.yml", "planner.yml",
-                   "challenger.yml"]
+                   "challenger.yml", "approval.yml", "owner-approval.yml", "protected-paths.yml"]
 HARDEN = "step-security/harden-runner@"
 TELEMETRY_OFF = 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"'
 
@@ -54,8 +54,8 @@ def egress():
 
 
 def test_the_agent_workflows_have_runner_jobs():
-    # Guard for the parser: 13 jobs in five workflows (report-failure added 2026-12-26).
-    assert len(runner_jobs()) == 13
+    # Guard for the parser: 16 jobs in eight workflows (ADR-0026 D9-D11 added three).
+    assert len(runner_jobs()) == 16
 
 
 # @test ADR-0026 D7 : every agent job blocks egress except its measured hosts

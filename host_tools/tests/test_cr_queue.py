@@ -239,17 +239,6 @@ def test_main_pick_with_nothing_ready_prints_null(capsys):
     assert json.loads(capsys.readouterr().out) == {"issue": None, "skipped": []}
 
 
-@pytest.mark.parametrize("timeline, expected", [
-    ([labeled("protected-change-approved", OWNER)], 0),
-    ([labeled("protected-change-approved", BOT)], 1),
-    ([], 1),
-])
-def test_main_label_check_passes_only_when_the_owner_added_the_label(timeline, expected, capsys):
-    gh = FakeGh([], {38: timeline})
-    rc = cr_queue.main(["label-by-owner", "--owner", OWNER, "--issue", "38",
-                        "--label", "protected-change-approved"], gh=gh)
-    assert rc == expected
-
 
 # --- the issue text is pinned at `ready` (Challenger finding on #52) -------------------------
 # An app can edit an issue after the owner approved it. The check reads who edited and when,
