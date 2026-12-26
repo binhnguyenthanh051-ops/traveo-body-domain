@@ -108,6 +108,7 @@ DISABLE_COMPONENTS=XMC7x_CM0P_SLEEP
 # the mailbox CLIENT, so it DOES link ipc_mailbox.c (unlike the CM0+ server).
 SOURCES=../../shared/crypto/src/ipc_mailbox.c \
         ../../shared/log/src/log.c \
+        ../../shared/stack_paint/src/stack_paint.c \
         ../../shared/crypto/src/crypto_msg.c \
         ../../shared/crypto/src/crypto_service.c \
         ../../shared/secoc/src/secoc.c \
@@ -129,6 +130,7 @@ INCLUDES=../ipc/include \
          ../../shared/hal/include \
          ../../shared/messages/include \
          ../../shared/log/include \
+         ../../shared/stack_paint/include \
          ../../security/include
 # ../ipc/include MUST come first because Node A and Node B both provide an
 # ipc_mailbox_map.h; the CM7 client must bind the Node B mailbox definition.

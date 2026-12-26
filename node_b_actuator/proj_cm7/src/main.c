@@ -22,6 +22,7 @@
 #include "tb_log.h"        /* log_evt */
 #include "log_events.h"    /* LOG_EVT_APP_ALIVE — generated from events.csv */
 #include "stack_demo.h"    /* bench only: STACK_DEMO=1|2 (docs/hardware/kits.md) */
+#include "stack_paint.h"   /* the MSP high-water, task_id 8 (REQ-LOG-017) */
 
 /* F-002 (after F-001): with this off, heartbeat_log_alive() is a linker error on
  * a full firmware build only. Fail here instead, at compile time, naming the fix. */
@@ -111,7 +112,34 @@ static const task_stack_src_t k_task_stacks[] = {
     { 6U, "IDLE" }, { 7U, "Tmr Svc" },
 };
 
+/* -------------------------------------------------------------------
+ * Main stack (MSP) high-water, task_id 8 (REQ-LOG-017) — mirrors Node A's health_task.
+ *
+ * FreeRTOS watches task stacks only. The MSP (interrupts, and main() before the
+ * scheduler) is painted by main() first thing and read back after each APP_ALIVE.
+ * The region is the BSP linker script's [__StackLimit, __StackTop); newlib's _start
+ * reloads SP with __stack (= __StackTop) before main(). The part from the SP up is
+ * in use at paint time and counts as used, so the measurement errs high (safe for
+ * "measured <= static"). D-cache: the paint and the reads are on this core, so
+ * they stay coherent.
+ * ----------------------------------------------------------------- */
+#define MSP_TASK_ID          8U
+#define MSP_PAINT_GUARD_B    64U    /* below the SP: room for the paint call's own frame */
+
+extern uint32_t __StackLimit;      /* BSP linker.ld (COMPONENT_CM7) */
+extern uint32_t __StackTop;        /* BSP linker.ld (COMPONENT_CM7) */
+
+/* @impl REQ-LOG-017 : paint the MSP below the current SP, once, before the deep start-up work */
+static void msp_paint(void)
+{
+    /* MISRA 11.4 (advisory) deviation: the SP is an address held in an integer
+     * register; turning it into a pointer is the point. */
+    const uint32_t *const sp = (const uint32_t *)(__get_MSP() - MSP_PAINT_GUARD_B);
+    stack_paint_fill(&__StackLimit, sp);
+}
+
 /* @impl REQ-LOG-016 : every task's stack high-water after each APP_ALIVE */
+/* @impl REQ-LOG-017 : and the main stack's, as task_id 8 */
 static void log_task_stacks(void)
 {
     for (uint32_t i = 0U; i < (uint32_t)(sizeof k_task_stacks / sizeof k_task_stacks[0]); ++i)
@@ -123,6 +151,7 @@ static void log_task_stacks(void)
                     (uint16_t)uxTaskGetStackHighWaterMark(h));
         }
     }
+    log_evt(LOG_EVT_TASK_STACK, MSP_TASK_ID, stack_paint_free_words(&__StackLimit, &__StackTop));
 }
 
 static void heartbeat_task(void *arg)
@@ -139,6 +168,10 @@ static void heartbeat_task(void *arg)
 
 int main(void)
 {
+    /* First: paint the main stack for its high-water (REQ-LOG-017), before the
+     * SecOC boot (the deepest start-up path) runs on it. */
+    msp_paint();
+
     /* SystemCoreClockUpdate() returns 0 on the CM7: the clock init (init_cycfg_system)
      * runs on the CM0+, and the PDL's frequency bookkeeping is per-core, so the CM7's
      * globals stay 0 and the FreeRTOS SysTick reload is garbage. The only value the

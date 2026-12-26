@@ -130,3 +130,42 @@ def test_a_task_with_no_records_is_not_a_pass():
     ok, lines = bs.check_stacks(bs.summarize(stacks((1, 280))),
                                 stack_report(("can_task", 1488, 2048), ("app_task", 1256, 2048)))
     assert not ok and any("app_task" in l and "NO DATA" in l for l in lines)
+
+
+# ---- the main stack, task_id 8 (REQ-LOG-017) --------------------------------------------
+
+def with_main_stack(report: dict, required: int, configured: int) -> dict:
+    return {**report, "main_stack": {"required": required, "configured": configured}}
+
+
+def test_the_msp_row_is_named_in_the_summary():
+    s = bs.summarize(stacks((1, 300), (8, 900)))
+    assert "task stacks, min free words: can 300, msp 900" in bs.format_summary("nodeA", s)
+
+
+def test_the_main_stack_is_checked_against_its_static_bound():
+    # @test REQ-LOG-017 : the MSP row is checked like a task: 4096 - 4*900 = 496 B <= 896 B
+    s = bs.summarize(stacks((1, 280), (8, 900)))
+    ok, lines = bs.check_stacks(s, with_main_stack(stack_report(("can_task", 1488, 2048)), 896, 4096))
+    assert ok
+    assert any(l.strip().startswith("main stack") and "measured   496 B <= static   896 B" in l
+               and l.endswith("ok") for l in lines)
+
+
+def test_a_main_stack_above_its_bound_is_a_violation():
+    # @test REQ-LOG-017 : 4096 - 4*700 = 1296 B measured > 896 B static: the analysis missed a path
+    ok, lines = bs.check_stacks(bs.summarize(stacks((8, 700))), with_main_stack(stack_report(), 896, 4096))
+    assert not ok and any("main stack" in l and "VIOLATION" in l for l in lines)
+
+
+def test_a_report_with_a_main_stack_and_no_msp_row_is_not_a_pass():
+    # @test REQ-LOG-017 : no MSP evidence in the capture is a failure, not a pass
+    ok, lines = bs.check_stacks(bs.summarize(stacks((1, 280))),
+                                with_main_stack(stack_report(("can_task", 1488, 2048)), 896, 4096))
+    assert not ok and any("main stack" in l and "NO DATA" in l for l in lines)
+
+
+def test_an_older_report_without_a_main_stack_lists_the_msp_as_unbounded():
+    # a stack_bound 0.2.0 report has no main_stack: the MSP row is shown, not checked
+    ok, lines = bs.check_stacks(bs.summarize(stacks((1, 280), (8, 900))), stack_report(("can_task", 1488, 2048)))
+    assert ok and any(l.strip().startswith("msp") and "no static bound" in l for l in lines)

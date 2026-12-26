@@ -49,6 +49,10 @@ static void verify_handover(void)
 
 int main(void)
 {
+    /* First: paint the main stack for its high-water (REQ-LOG-017), before
+     * cybsp_init and the SecOC boot (the deepest start-up path) run on it. */
+    health_msp_paint();
+
     cy_rslt_t result = cybsp_init();
     configASSERT(result == CY_RSLT_SUCCESS);
     (void)result;

@@ -15,6 +15,7 @@
 #include "cy_pdl.h"   /* Cy_GPIO_* */
 #include "tb_log.h"     /* log_evt (ADR-0023) */
 #include "log_events.h"  /* LOG_EVT_APP_ALIVE — generated from events.csv */
+#include "stack_paint.h" /* the MSP high-water, task_id 8 (REQ-LOG-017) */
 
 /* F-002: each of these off in FreeRTOSConfig.h only shows up as a linker error
  * on a full firmware build. Fail here instead, at compile time, naming the fix. */
@@ -71,7 +72,33 @@ static const task_stack_src_t k_task_stacks[] = {
     { 6U, "IDLE" }, { 7U, "Tmr Svc" },
 };
 
+/* -------------------------------------------------------------------
+ * Main stack (MSP) high-water, task_id 8 (REQ-LOG-017)
+ *
+ * FreeRTOS watches task stacks only. The MSP (interrupts, and main() before the
+ * scheduler) is painted by main() first thing and read back here, so the bench
+ * compares it with stack_bound's main_stack bound like any task. The region is
+ * the linker script's [__StackLimit, __StackTop) (app_cm4.ld); the part from the
+ * current SP up is in use at paint time and counts as used, so the measurement
+ * errs high (safe for "measured <= static").
+ * ----------------------------------------------------------------- */
+#define MSP_TASK_ID          8U
+#define MSP_PAINT_GUARD_B    64U    /* below the SP: room for the paint call's own frame */
+
+extern uint32_t __StackLimit;      /* app_cm4.ld */
+extern uint32_t __StackTop;        /* app_cm4.ld */
+
+/* @impl REQ-LOG-017 : paint the MSP below the current SP, once, before the deep start-up work */
+void health_msp_paint(void)
+{
+    /* MISRA 11.4 (advisory) deviation: the SP is an address held in an integer
+     * register; turning it into a pointer is the point. */
+    const uint32_t *const sp = (const uint32_t *)(__get_MSP() - MSP_PAINT_GUARD_B);
+    stack_paint_fill(&__StackLimit, sp);
+}
+
 /* @impl REQ-LOG-016 : every task's stack high-water after each APP_ALIVE */
+/* @impl REQ-LOG-017 : and the main stack's, as task_id 8 */
 static void log_task_stacks(void)
 {
     for (uint32_t i = 0U; i < (uint32_t)(sizeof k_task_stacks / sizeof k_task_stacks[0]); ++i)
@@ -83,6 +110,7 @@ static void log_task_stacks(void)
                     (uint16_t)uxTaskGetStackHighWaterMark(h));
         }
     }
+    log_evt(LOG_EVT_TASK_STACK, MSP_TASK_ID, stack_paint_free_words(&__StackLimit, &__StackTop));
 }
 
 /* -------------------------------------------------------------------

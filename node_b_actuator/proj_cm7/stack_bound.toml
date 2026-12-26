@@ -69,10 +69,137 @@ targets = ["port_sema_try_acquire", "port_sema_release", "port_mailbox", "port_n
            "port_response_ready", "port_response_len", "port_now_ms"]
 reason = "port->*: g_crypto_port (port_crypto.c:98), the only ipc_port_if_t in the image; every member bound, so the deepest one counts"
 
-# ---- Frames with no .su: newlib-nano, prebuilt in the toolchain (MTB GCC 14.2.1).
-# Re-check on any toolchain bump (ADR-0025 D7).
+[[indirect]]
+function = "secoc_tx_boot"
+targets = ["store_load", "store_commit"]
+reason = "store->load / store->commit (secoc_freshness.c:54, 59): secoc_tx_boot(&g_tx, g_store, ...) (secoc_app.c:85), g_store = &g_secoc_store = { store_load, store_commit } (secoc_store.c:292)"
+
+[[indirect]]
+function = "secoc_rx_boot"
+targets = ["store_load"]
+reason = "store->load (secoc_freshness.c:153): secoc_rx_boot(&g_rx, g_store, ...) (secoc_app.c:87), g_store = &g_secoc_store, .load = store_load (secoc_store.c:292)"
+
+# ---- Main stack: C runtime start-up (newlib crt0), indirect calls found by disassembly (stack_bound
+# REQ-SB-012). Reset_Handler (startup_cm7.c) ends in _start, which reloads SP with __stack
+# (0x280e0000 = __StackTop) before main: counting Reset_Handler's frame on top is a small over-estimate.
+
+[[indirect]]
+function = "_mainCRTStartup"
+targets = ["software_init_hook"]
+reason = "_start's two hooks, by their literal words: hardware_init_hook = 0 (skipped by the beq), software_init_hook = 0x10085e79 (startup_cm7.c:330)"
+
+[[indirect]]
+function = "__libc_init_array"
+targets = ["frame_dummy"]
+reason = "calls every .preinit_array / .init_array entry: preinit is empty, __init_array_start (0x28004124) holds frame_dummy only (crtbegin)"
+
+[[indirect]]
+function = "register_tm_clones"
+targets = []
+reason = "bx r3 with r3 = _ITM_registerTMCloneTable: weak and undefined in this image (0), so the cbz before it always skips the call (crtbegin)"
+
+[[indirect]]
+function = "exit"
+targets = []
+reason = "blx r3 = *__stdio_exit_handler; _start calls exit only if main returns, and main ends in for (;;) after vTaskStartScheduler() (main.c:200-205)"
+
+# ---- Main stack: interrupts (stack_bound REQ-SB-204..206). Priorities are NVIC levels 0..7
+# (3 priority bits). Every CPU IRQ vector is a CM7_CpuIntrN_Handler (in ITCM, from address 0) that
+# calls CM7_CpuIntr_Handler, which jumps through Cy_SystemIrqUserTable.
+
+[[indirect]]
+function = "CM7_CpuIntr_Handler"
+targets = ["can_rx_isr", "Cy_DefaultUserHandler"]
+reason = "handler = Cy_SystemIrqUserTable[idx] (system_cm7.c:226): SystemIrqInit fills it with Cy_DefaultUserHandler; the only linked Cy_SysInt_Init call is can_task_create's (can_rx_isr). Crypto, IPC-pipe and SROM registrars are removed by the linker"
+
+[[indirect]]
+function = "Cy_CANFD_IrqHandler"
+targets = ["can_rx_callback"]
+reason = "context->canFDInterruptHandling.*: Cy_CANFD_Init copies CANFD_0_2_config, whose .rxCallback = can_rx_callback and .txCallback = .errorCallback = NULL (cycfg_peripherals.c:223-225); the driver tests each for NULL first (cy_canfd.c:1496, 1557, 1667)"
+
+[[isr]]
+handler = "Default_CpuIntr3_Handler"
+priority = 5
+reason = "CAN RX: Cy_SysInt_Init with intrPriority = CAN_IRQ_PRIORITY (5) on CAN_CPU_IRQ = NvicMux3_IRQn (CPU IRQ 3, vector 19), then NVIC_EnableIRQ (can_task.c:49-50, 419-422)"
+
+[[isr]]
+handler = "PendSV_Handler"
+priority = 7
+reason = "FreeRTOS port.c:399 sets PendSV to portMIN_INTERRUPT_PRIORITY (0xFF -> level 7)"
+
+[[isr]]
+handler = "SysTick_Handler"
+priority = 7
+reason = "FreeRTOS port.c:400 sets SysTick to portMIN_INTERRUPT_PRIORITY (0xFF -> level 7)"
+
+[[isr]]
+handler = "SVC_Handler"
+priority = 0
+reason = "FreeRTOS port.c never writes SHPR2, so SVC keeps its reset priority 0; it runs once, from vPortStartFirstTask"
+
+[[isr]]
+handler = "HardFault_Handler"
+enabled = false
+reason = "MemManage/BusFault/UsageFault slots: SHCSR's enable bits are never written (cy_syslib.c only reads SHCSR), so these faults escalate to HardFault, whose slot (same function, priority -1) stays in the chain"
+
+[[isr]]
+handler = "DebugMon_Handler"
+enabled = false
+reason = "DebugMonitor needs DEMCR.MON_EN, never written; its other slots are the CM7 software interrupts 8-15, never enabled or pended"
+
+[[isr]]
+handler = "CM7_CpuIntr0_Handler"
+enabled = false
+reason = "NVIC line never enabled: the image's only NVIC_EnableIRQ is CPU IRQ 3 (can_task.c:422)"
+
+[[isr]]
+handler = "CM7_CpuIntr1_Handler"
+enabled = false
+reason = "NVIC line never enabled: the image's only NVIC_EnableIRQ is CPU IRQ 3 (can_task.c:422)"
+
+[[isr]]
+handler = "CM7_CpuIntr2_Handler"
+enabled = false
+reason = "NVIC line never enabled: the image's only NVIC_EnableIRQ is CPU IRQ 3 (can_task.c:422)"
+
+[[isr]]
+handler = "Default_CpuIntr4_Handler"
+enabled = false
+reason = "NVIC line never enabled: the image's only NVIC_EnableIRQ is CPU IRQ 3 (can_task.c:422)"
+
+[[isr]]
+handler = "CM7_CpuIntr5_Handler"
+enabled = false
+reason = "NVIC line never enabled: the image's only NVIC_EnableIRQ is CPU IRQ 3 (can_task.c:422)"
+
+[[isr]]
+handler = "Default_CpuIntr6_Handler"
+enabled = false
+reason = "NVIC line never enabled: the image's only NVIC_EnableIRQ is CPU IRQ 3 (can_task.c:422)"
+
+[[isr]]
+handler = "Default_CpuIntr7_Handler"
+enabled = false
+reason = "NVIC line never enabled: the image's only NVIC_EnableIRQ is CPU IRQ 3 (can_task.c:422)"
+
+# ---- Frames with no .su: newlib-nano, libgcc, crtbegin/crti and the PDL's assembly, prebuilt or
+# assembled (objdump, MTB GCC 14.2.1). Re-check on any toolchain or PDL bump (ADR-0025 D7).
 
 [frames]
 memcpy = { bytes = 8, source = "newlib-nano memcpy: push {r4, lr} (objdump, MTB GCC 14.2.1)" }
 memset = { bytes = 0, source = "newlib-nano memset: leaf, no push, SP untouched (objdump, MTB GCC 14.2.1)" }
 strlen = { bytes = 0, source = "newlib-nano strlen: leaf, no push, SP untouched (objdump, MTB GCC 14.2.1); called by xTaskGetHandle (LOG_EVT_TASK_STACK)" }
+_mainCRTStartup = { bytes = 0, source = "newlib crt0 _start: no push; mov sp, r3 reloads SP with __stack (= __StackTop)" }
+_stack_init = { bytes = 0, source = "newlib crt0: sub.w sl, r3, #65536; bx lr" }
+exit = { bytes = 8, source = "newlib-nano: push {r3, lr}" }
+_exit = { bytes = 0, source = "newlib nosys: b . loop" }
+__libc_init_array = { bytes = 16, source = "newlib-nano: push {r4, r5, r6, lr}" }
+_init = { bytes = 24, source = "crti: push {r3, r4, r5, r6, r7, lr}" }
+frame_dummy = { bytes = 8, source = "crtbegin: push {r3, lr}" }
+register_tm_clones = { bytes = 0, source = "crtbegin: leaf, SP untouched" }
+Cy_SysLib_DelayCycles = { bytes = 0, source = "cy_syslib_gcc.S: leaf loop, SP untouched" }
+Cy_SysLib_EnterCriticalSection = { bytes = 0, source = "cy_syslib_gcc.S: mrs/cpsid/bx lr" }
+Cy_SysLib_ExitCriticalSection = { bytes = 0, source = "cy_syslib_gcc.S: msr/bx lr" }
+__aeabi_uldivmod = { bytes = 16, source = "libgcc: strd ip, lr, [sp, #-16]!" }
+__udivmoddi4 = { bytes = 32, source = "libgcc: push.w {r4-r10, lr}" }
+__aeabi_ldiv0 = { bytes = 0, source = "libgcc: bx lr" }

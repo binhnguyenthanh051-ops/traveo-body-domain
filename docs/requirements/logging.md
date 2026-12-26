@@ -1,4 +1,4 @@
-# Logging requirements — `REQ-LOG-001..016`
+# Logging requirements — `REQ-LOG-001..017`
 
 Normative requirements for the target logging channel. Each traces **up** to an ADR-0023
 sub-decision (the *why*) and **down** to the `@impl`/`@test` tags that prove it
@@ -37,6 +37,7 @@ drift apart.
 | REQ-LOG-014 | Drain latency is bounded and published, so absence-assertions can settle | D10 | `test_log`, `test_bvt_harness` |
 | REQ-LOG-015 | Before a hand-off (jump, programming mode), flush the ring **and** the sink, bounded by time and by a no-progress count; the result never blocks the hand-off | D13 | `test_log` |
 | REQ-LOG-016 | Each app image reports every task's stack high-water (task id, free words) right after each `APP_ALIVE`, as `LOG_EVT_TASK_STACK`, so the bench can check it against the static bound | ADR-0025 D5 | `test_bench_summary`, bench 2026-11-11 |
+| REQ-LOG-017 | Each app image also reports its main stack's (MSP) high-water, painted at the start of `main()`, as `LOG_EVT_TASK_STACK` task_id 8, so the bench can check it against `stack_bound`'s main-stack bound | ADR-0025 D5 (amended 2026-11-18) | `test_stack_paint`, `test_bench_summary`, bench 2026-11-21 |
 
 ## Requirements
 
@@ -169,6 +170,16 @@ free_words)` per task it creates: the task's minimum free stack words since boot
 are fixed in `events.csv`. The bench check (`bench_summary.py --stack-report`) shall fail when a
 task's measured use exceeds the static worst case from `stack_bound`, or when a task in the report
 has no record. *(ADR-0025 D5.)*
+
+### REQ-LOG-017 — main stack (MSP) high-water
+Each app image shall paint its main stack below the current SP as the first act of `main()`, and
+shall emit, with the REQ-LOG-016 records, one `LOG_EVT_TASK_STACK(8, free_words)`: the painted words
+still intact above `__StackLimit`. The bench check shall fail when the measured use exceeds the
+report's `main_stack` bound, or when the report has a `main_stack` and the capture has no task_id 8
+record. *(ADR-0025 D5, amended 2026-11-18.)*
+
+*Observed by:* `LOG_EVT_TASK_STACK` task_id 8 in the normal image's capture (contract); what was
+in use above the SP when `main()` painted counts as used, so the measurement errs high.
 
 ## Notes on tagging
 

@@ -120,6 +120,20 @@ and timer tasks, which have no static bound yet but get a measured one. `LOG_EVT
 *Rejected:* reading `g_hw_*` with the debugger (Node A only, outside the bench rule, not rerunnable
 from a capture).
 
+**Amended 2026-11-18 (owner's choice): the main stack is task_id 8.** stack_bound now bounds the MSP
+(its ADR-0001 addenda §10–11), so the bench needs a measured MSP high-water to check against. `main()`
+paints `[__StackLimit, SP − 64 B)` with `0xA5A5A5A5` as its first act, before `cybsp_init` and the SecOC
+boot. After each `APP_ALIVE`, one more `LOG_EVT_TASK_STACK(8, free_words)` carries the painted words
+still intact (`shared/stack_paint`, host-tested). What was in use above the SP at paint time counts as
+used, so the measurement errs high: safe for "measured ≤ static". `bench_summary --stack-report` checks
+row 8 against the report's `main_stack`, and no row 8 is a failure (REQ-LOG-017).
+
+| Option | Verdict |
+|---|---|
+| **task_id 8 in `LOG_EVT_TASK_STACK`** | **Chosen:** one record format, one parser path, one checklist line. The cost: a "task" event carries a row that isn't a FreeRTOS task, stated in `events.csv` |
+| A new contract event (`0x0403`) | *Rejected:* semantically cleaner, but a new ID (API) plus a second parser path for the same quantity |
+| Debugger read of the MSP region | *Rejected:* the same reasons as `g_hw_*` above |
+
 ### D6. The gate: in the build scripts, after F-021 is fixed, no override
 
 `zz_build_gateway_app.sh` and `zz_build_actuator_app.sh` run `stack_bound` after a successful build
@@ -173,4 +187,4 @@ SHA-256 equal). Re-check on any toolchain bump, as one line of the `bench-test` 
 | ~~Node A code bytes~~ | Done 2026-11-11: `objcopy -O binary` identical with and without the flags, both nodes |
 | ~~`memcpy` / `memset` frames~~ | Done: 8 B (`push {r4, lr}`) and 0 B (leaf), newlib-nano, in both project files |
 | FreeRTOS idle + timer tasks | Reach newlib with no `.su` (`_reclaim_reent` has an indirect `bx r3`): stack_bound's binary witness (slice 2) |
-| MSP budget | **W47**: the interrupt stack slice (stack_bound REQ-SB-204..206) + an MSP high-water on the bench. Every report states it isn't analysed |
+| MSP budget | **W47**: analysed (stack_bound REQ-SB-204..206; Node A 896 B, Node B 892 B of 4096 B) and measured (D5 amendment, task_id 8). Open: the bench cross-check (W47 Sat 21), then whether 4 KB shrinks |

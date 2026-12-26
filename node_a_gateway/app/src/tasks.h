@@ -47,6 +47,10 @@ void can_task_create(void);
 void app_task_create(void);
 void log_task_create(void);
 
+/* Paint the unused main stack (MSP) for its high-water (LOG_EVT_TASK_STACK task_id 8,
+ * REQ-LOG-017). First thing in main(), before anything deep runs on the MSP. */
+void health_msp_paint(void);
+
 /* Shared transport queues (created inside their owning task module). */
 QueueHandle_t raw_frame_queue(void);   /* CAN ISR -> CAN_CyclicTask */
 QueueHandle_t app_msg_queue(void);     /* CAN_CyclicTask -> App_CyclicTask */

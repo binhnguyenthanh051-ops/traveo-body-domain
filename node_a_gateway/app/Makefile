@@ -100,7 +100,7 @@ SOURCES=../../shared/messages/src/body_msgs.c ../../shared/boot/src/boot.c \
         ../../shared/secoc/src/secoc.c ../../shared/secoc/src/secoc_freshness.c \
         ../../shared/secoc/src/secoc_rx.c \
         ../../shared/secoc_store/src/secoc_store.c ../../shared/secoc_store/port/wflash_port.c \
-        ../../shared/log/src/log.c
+        ../../shared/log/src/log.c ../../shared/stack_paint/src/stack_paint.c
 
 # Exclude host-only test sources and the pre-FreeRTOS bring-up stub main; the
 # target app entry lives in src/main.c.
@@ -112,7 +112,7 @@ CY_IGNORE=logic/tests src/app_main.c
 INCLUDES=./config ./include ./logic/include ../../shared/can/include ../../shared/messages/include ../../shared/boot/include ../../shared/hal/include \
          ../../shared/crypto/include ../../shared/secoc/include ../../security/include \
          ../../shared/secoc_store/include ../../shared/secoc_store/port \
-         ../../shared/log/include
+         ../../shared/log/include ../../shared/stack_paint/include
 
 # Add additional defines to the build process (without a leading -D).
 DEFINES=

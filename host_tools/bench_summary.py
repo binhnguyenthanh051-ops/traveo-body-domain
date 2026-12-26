@@ -14,6 +14,8 @@ free stack words (LOG_EVT_TASK_STACK, ADR-0025 D5).
 With --stack-report, each task's measured stack use (configured - free words)
 is checked against stack_bound's static worst case from that JSON report: the
 static number must never be smaller. Exit 1 if it is (the analysis is wrong).
+The main stack (task_id 8, painted MSP, REQ-LOG-017) is checked the same way
+against the report's main_stack bound.
 
 It reads the same stream logview does, through lib/log_decode, so a bench record
 never rests on a grep of a rendered transcript.
@@ -40,7 +42,9 @@ TASK_STACK = EVT["LOG_EVT_TASK_STACK"]
 # LOG_EVT_TASK_STACK task_id (events.csv) -> (short name, stack_bound task entry)
 TASKS = {1: ("can", "can_task"), 2: ("app", "app_task"), 3: ("health", "health_task"),
          4: ("log", "log_cyclic_task"), 5: ("heartbeat", "heartbeat_task"),
-         6: ("idle", "prvIdleTask"), 7: ("timer", "prvTimerTask")}
+         6: ("idle", "prvIdleTask"), 7: ("timer", "prvTimerTask"),
+         8: ("msp", None)}       # the main stack, painted (REQ-LOG-017): report["main_stack"]
+MSP = 8
 WORD = 4
 
 BANNER = re.compile(r"--- (\S+?)(?:/sec)? \S+ ---")
@@ -146,7 +150,7 @@ def check_stacks(s: Summary, report: dict) -> tuple[bool, list[str]]:
     The static bound must be >= what the bench measured, or the analysis missed a path.
     A task in the report with no LOG_EVT_TASK_STACK in the capture is a failure too: no
     evidence is not a pass."""
-    by_entry = {entry: tid for tid, (_, entry) in TASKS.items()}
+    by_entry = {entry: tid for tid, (_, entry) in TASKS.items() if entry is not None}
     ok, out = True, [f"stack check against {report['image']['name']} "
                      f"(sha256 {report['image']['sha256'][:12]}, {report['tool']['name']} "
                      f"{report['tool']['version']}):"]
@@ -161,7 +165,21 @@ def check_stacks(s: Summary, report: dict) -> tuple[bool, list[str]]:
         ok &= good
         out.append(f"  {st['entry']:<16} measured {used:>5} B <= static {st['required']:>5} B "
                    f"of {st['configured']:>5} B  {'ok' if good else 'VIOLATION: the static bound is too small'}")
-    for tid in sorted(set(s.min_free) - {by_entry.get(st["entry"]) for st in report["stacks"]}):
+    checked = {by_entry.get(st["entry"]) for st in report["stacks"]}
+    ms = report.get("main_stack")
+    if ms is not None:
+        # @impl REQ-LOG-017 : the MSP row (task_id 8) against stack_bound's main_stack bound
+        checked.add(MSP)
+        if MSP not in s.min_free:
+            ok = False
+            out.append(f"  {'main stack':<16} NO DATA: no LOG_EVT_TASK_STACK task_id {MSP} in the capture")
+        else:
+            used = ms["configured"] - WORD * s.min_free[MSP]
+            good = used <= ms["required"]
+            ok &= good
+            out.append(f"  {'main stack':<16} measured {used:>5} B <= static {ms['required']:>5} B "
+                       f"of {ms['configured']:>5} B  {'ok' if good else 'VIOLATION: the static bound is too small'}")
+    for tid in sorted(set(s.min_free) - checked):
         name = TASKS.get(tid, (f"id{tid}",))[0]
         out.append(f"  {name:<16} {s.min_free[tid]} words free, no static bound (not in the report)")
     return ok, out

@@ -147,6 +147,12 @@ LOG_INC   := -Ishared/log/include -Ishared/log/tests
 LOG_SRC   := shared/log/src/log.c
 LOG_TEST  := shared/log/tests/test_log.c shared/log/tests/log_port_fake.c
 
+# --- stack_paint (W47): the main stack's (MSP) high-water by painting, for the
+# bench's LOG_EVT_TASK_STACK task_id 8 row (ADR-0025 D5, REQ-LOG-017). ---
+STACKP_INC  := -Ishared/stack_paint/include
+STACKP_SRC  := shared/stack_paint/src/stack_paint.c
+STACKP_TEST := shared/stack_paint/tests/test_stack_paint.c
+
 # --- prot (M4 Seam 5): SMPU/PPU region-descriptor math (ADR-0020 D6). The one
 # host-testable slice of TCB isolation; enforcement itself is bench-only. ---
 PROT_INC     := -Ishared/prot/include
@@ -169,7 +175,7 @@ REPROG_TEST  := node_a_gateway/app/logic/tests/test_reprogram.c
         test_crypto_msg test_ipc_mailbox test_crypto_dispatch test_crypto_keystore \
         test_crypto_verify test_crypto_error test_crypto_mac test_prot_region \
         test_secoc test_secoc_freshness test_secoc_resync test_freshness_store \
-        test_secoc_store test_secoc_rx test_log clean lint
+        test_secoc_store test_secoc_rx test_log test_stack_paint clean lint
 
 test: test_messages test_scheduler test_boot test_boot_secure test_bodyctl test_reprogram \
       test_isotp test_uds_session test_uds_security_access test_uds_download \
@@ -177,7 +183,7 @@ test: test_messages test_scheduler test_boot test_boot_secure test_bodyctl test_
       test_crypto_msg test_ipc_mailbox test_crypto_dispatch test_crypto_keystore \
       test_crypto_verify test_crypto_error test_crypto_mac test_prot_region \
       test_secoc test_secoc_freshness test_secoc_resync test_freshness_store \
-      test_secoc_store test_secoc_rx test_log
+      test_secoc_store test_secoc_rx test_log test_stack_paint
 
 test_messages: $(BUILD)/test_messages
 	@echo "== messages =="
@@ -283,6 +289,10 @@ test_log: $(BUILD)/test_log
 	@echo "== log (structured event channel / M5) =="
 	@$(BUILD)/test_log
 
+test_stack_paint: $(BUILD)/test_stack_paint
+	@echo "== stack_paint (MSP high-water / REQ-LOG-017) =="
+	@$(BUILD)/test_stack_paint
+
 test_prot_region: $(BUILD)/test_prot_region
 	@echo "== prot_region (SMPU/PPU geometry / M4 Seam 5) =="
 	@$(BUILD)/test_prot_region
@@ -297,7 +307,7 @@ LINT_SRC := shared/messages/src shared/messages/include \
             shared/sysmgr/src shared/sysmgr/include \
             shared/crypto/src shared/crypto/include shared/secoc/src shared/secoc/include \
             shared/secoc_store/src shared/secoc_store/include \
-            shared/log/src shared/log/include \
+            shared/log/src shared/log/include             shared/stack_paint/src shared/stack_paint/include \
             shared/prot/src shared/prot/include \
             shared/eeprom_emu/src shared/eeprom_emu/include security/src security/include \
             node_a_gateway/app/logic/src node_a_gateway/app/logic/include \
@@ -308,7 +318,7 @@ lint:
 	         --std=c17 --inline-suppr --quiet \
 	         -I shared/messages/include -I shared/hal/include -I scheduler/include \
 	         -I shared/boot/include -I shared/can/include -I shared/diag/include \
-	         -I shared/sysmgr/include -I shared/prot/include -I shared/log/include \
+	         -I shared/sysmgr/include -I shared/prot/include -I shared/log/include -I shared/stack_paint/include \
 	         -I shared/secoc/include -I shared/secoc_store/include -I shared/crypto/include \
 	         -I node_a_gateway/app/logic/include -I node_a_gateway/app/include \
 	         $(LINT_SRC)
@@ -338,6 +348,9 @@ $(BUILD)/test_secoc_rx: $(SECOC_RX_SRC) $(SECOC_RX_TEST) $(UNITY_SRC) | $(BUILD)
 
 $(BUILD)/test_log: $(LOG_SRC) $(LOG_TEST) $(UNITY_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) $(UNITY_INC) $(LOG_INC) $(UNITY_SRC) $(LOG_SRC) $(LOG_TEST) -o $@
+
+$(BUILD)/test_stack_paint: $(STACKP_SRC) $(STACKP_TEST) $(UNITY_SRC) | $(BUILD)
+	$(CC) $(CFLAGS) $(UNITY_INC) $(STACKP_INC) $(UNITY_SRC) $(STACKP_SRC) $(STACKP_TEST) -o $@
 
 $(BUILD)/test_prot_region: $(PROT_SRC) $(PROT_TEST) $(UNITY_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) $(UNITY_INC) $(PROT_INC) $(UNITY_SRC) $(PROT_SRC) $(PROT_TEST) -o $@
