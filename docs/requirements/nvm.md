@@ -17,8 +17,9 @@ The behaviour follows two AUTOSAR Classic Platform documents, release R22-11 (ow
 (document 33). The split is theirs too: **Fee** stores copies in flash and says whether a copy is
 good; **NvM** sits on top, handles the two copies and supplies the default value.
 
-Where this file is silent, the two documents decide. We add one thing: a sequence number that shows
-which copy is newer (ADR-0028 D3). This is a small subset, written from scratch with
+Where this file is silent, the two documents decide. We differ in two
+places: a sequence number shows which copy is newer (ADR-0028 D3), and a write never touches the only good
+copy when the first one has failed (D4). This is a small subset, written from scratch with
 our own names. It is **not** an AUTOSAR implementation and shall not be called one. AUTOSAR leaves the
 flash layout to the implementer, so the layout is our design (ADR-0028).
 
@@ -36,15 +37,15 @@ flash layout to the implementer, so the layout is our design (ADR-0028).
 
 | ID | Requirement (short) | Traces | Verified by | On silicon | Observed by |
 |---|---|---|---|---|---|
-| REQ-NVM-001 | A read gives bytes from exactly one write, or the default, never a mix | ADR-0028 D2, D4, D5 | ⏳ step 1a | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; the event comes with the integration (ADR-0028 D7) |
-| REQ-NVM-002 | "Saved" is reported only when the value is durable and checked | ADR-0028 D3, D4 | ⏳ step 1a | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; the event comes with the integration (ADR-0028 D7) |
-| REQ-NVM-003 | The block is redundant: two copies, never both at risk in one write | ADR-0028 D2, D4 | ⏳ step 1a | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; the event comes with the integration (ADR-0028 D7) |
-| REQ-NVM-004 | Every read reports a result; damaged data is never handed out as good | ADR-0028 D2, D5 | ⏳ step 1a | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; the event comes with the integration (ADR-0028 D7) |
-| REQ-NVM-005 | Losing one copy is reported and repaired | ADR-0028 D3, D5 | ⏳ step 1a | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; the event comes with the integration (ADR-0028 D7) |
-| REQ-NVM-006 | No content of the flash can fault the CPU | ADR-0028 D2 | ⏳ step 1a | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; the event comes with the integration (ADR-0028 D7) |
+| REQ-NVM-001 | A read gives bytes from exactly one write, or the default, never a mix | ADR-0028 D2, D4, D5 | ⏳ step 1a | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; at the integration `NVM_JOB` in the first job after the reset (ADR-0028 D7) |
+| REQ-NVM-002 | "Saved" is reported only when the value is durable and checked | ADR-0028 D3, D4 | ⏳ step 1a | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; at the integration `NVM_JOB` in the first job after the reset (ADR-0028 D7) |
+| REQ-NVM-003 | The block is redundant: two copies, never both at risk in one write | ADR-0028 D2, D4 | ⏳ step 1a | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; at the integration `NVM_JOB` in the first job after the reset (ADR-0028 D7) |
+| REQ-NVM-004 | Every read reports a result; damaged data is never handed out as good | ADR-0028 D2, D5 | ⏳ step 1a | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; at the integration `NVM_JOB` in the first job after the reset (ADR-0028 D7) |
+| REQ-NVM-005 | Losing one copy is reported and repaired | ADR-0028 D3, D5 | ⏳ step 1a | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; at the integration `NVM_JOB` in the first job after the reset (ADR-0028 D7) |
+| REQ-NVM-006 | No content of the flash can fault the CPU | ADR-0028 D2 | ⏳ step 1a | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; at the integration `NVM_JOB` in the first job after the reset (ADR-0028 D7) |
 | REQ-NVM-007 | One hardware-independent package; it touches only the sectors in its config | ADR-0028 D1 | ⏳ step 1a | deferred — integration into both nodes, after step 1a is scored | structural — flash only through `hal_flash_if_t`, addresses only from the config; the host fake sees every access |
-| REQ-NVM-008 | No good copy: the default value, if configured, and the result says so | ADR-0028 D5 | ⏳ step 1a | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; the event comes with the integration (ADR-0028 D7) |
-| REQ-NVM-009 | Reads and writes are jobs, one at a time | ADR-0028 D4, D6 | ⏳ step 1a | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; the event comes with the integration (ADR-0028 D7) |
+| REQ-NVM-008 | No good copy: the default value, if configured, and the result says so | ADR-0028 D5 | ⏳ step 1a | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; at the integration `NVM_JOB` in the first job after the reset (ADR-0028 D7) |
+| REQ-NVM-009 | Reads and writes are jobs, one at a time | ADR-0028 D4, D6 | ⏳ step 1a | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; at the integration `NVM_JOB` in the first job after the reset (ADR-0028 D7) |
 | REQ-NVM-010 | Each node's layout is one TOML file; a tool checks it and generates the C config | ADR-0028 D9 | ⏳ step 1a | n/a — a host tool, not target behaviour | structural — the generator refuses a bad layout, and its `--check` runs in CI |
 
 ## Requirements
@@ -56,15 +57,15 @@ The bytes a successful read gives shall all come from **one** write of that bloc
 ### REQ-NVM-002 — "saved" means durable
 A write job shall end with *ok* only after the whole new value is in flash in at least one copy **and**
 has been read back and checked. From then on no read shall return an earlier value, also after a reset,
-a power loss, or a fault in one of the two copies. *(Rule 2; SWS_NvM_00284.)*
+a power loss, or **one** flash fault. *(Rule 2; SWS_NvM_00284.)*
 
 ### REQ-NVM-003 — two copies
 The block shall be kept in two copies in separate flash sectors. The **current** copy is the good one
 that was written last. A write shall update both, one after the other, starting with the copy that is **not** current. The second copy shall not be touched before
-the work on the first has ended. *(Decision 3; SWS_NvM_00001, 00760, 00761.)*
+the work on the first has ended. If the first copy fails while the other is good, the other shall not be
+touched at all. *(Decision 3; SWS_NvM_00001, 00760, 00761.)*
 
-So a power loss during a write of a block with a good copy leaves a good copy, unless the flash itself
-also fails: a later read returns either the last saved value or the complete new one.
+So the only good copy is never at risk. A power loss during a write leaves a good copy: a later read returns either the last saved value or the complete new one.
 
 ### REQ-NVM-004 — every read reports a result
 A copy shall count as damaged from the start of its write until that write has ended successfully. A
@@ -81,8 +82,8 @@ SWS_Fee_00023, 00153, 00154, SWS_NvM_00199, 00279, 00657, 00358.)*
 
 ### REQ-NVM-005 — loss of redundancy
 When a read finds only one good copy, or two good copies from different writes, it shall use the
-current one, report *loss of redundancy* next to the result *ok*, and try to write
-its value to the other copy. A failed repair shall be reported
+current one, report *loss of redundancy* next to the result *ok*, and write its value
+to the other copy, **once per boot**. A failed repair shall be reported
 and shall not harm the good copy. *(Decision 3; SWS_NvM_00531, 00546, 00868.)*
 
 ### REQ-NVM-006 — no flash content faults the CPU
@@ -109,8 +110,13 @@ A read or write request shall return at once with *accepted* or *not accepted*. 
 in steps by a function the application calls regularly. The result shall be *pending* until the job
 ends, and readable afterwards. While a job is pending, every other request shall not be accepted and
 shall change nothing. A write shall end with
-*failed* only when it failed in both copies. *(Decision 4;
+*failed* when its first copy failed while the other one was good, or when both copies failed. After a
+*failed* write, reads shall return the last saved value until the next reset; after it, the last saved or the
+new value. *(Decision 4;
 SWS_Fee_00022, 00025, 00026, 00172, 00174, SWS_NvM_00213.)*
+
+The NVM shall be initialised once. A second initialisation shall be refused and shall change nothing, also
+while a job is pending.
 
 *Accepted* is not *saved*: only the result says so (REQ-NVM-002). A caller that needs the value to be
 durable before it goes on waits for the result.

@@ -1,6 +1,6 @@
 # ADR-0028: NVM — one redundant block in work flash, after AUTOSAR Fee and NvM (Phase 2, step 1a)
 
-**Status:** proposed · **Date:** 2026-12-26
+**Status:** proposed · **Date:** 2026-12-26 · revised the same day after the Challenger's report on #81
 
 > Owns the design of the NVM in `shared/eeprom_emu`: what a copy looks like in flash, how a write
 > survives a power loss, what a read reports, and how the work is split into steps. It covers **one**
@@ -32,9 +32,8 @@
 
 The application sees only `nvm.h`. Flash is reached only from the copy layer, through
 `hal_flash_if_t`. Everything that differs between the nodes is in one configuration struct (ADR-0004), generated from the
-node's layout file (D9):
-the flash interface, the two sector addresses, the block's ID and length, the optional default, two
-buffers and the largest read or program size per step.
+node's layout file (D9): the flash interface, the two sector addresses, the block's ID and length, the
+optional default, the record buffer (D5) and the largest read or program size per step.
 
 ### D2. One copy: header, data, checksum, and a mark written last
 
@@ -58,20 +57,21 @@ from the start of the write until its end (REQ-NVM-004), with no separate flag.
 
 ### D3. A sequence number decides which copy is current
 
-**Owner decision (2026-12-26):** this is our one addition to the AUTOSAR behaviour.
+**Owner decision (2026-12-26):** an addition to the AUTOSAR behaviour. The other difference is in D4,
+step 3.
 
 AUTOSAR reads the first copy and uses the second only when the first is damaged. That is not enough for
 REQ-NVM-002:
 
 | Case | Without `seq` | With `seq` |
 |---|---|---|
-| Erasing copy A fails and leaves its old record intact; copy B is written; the job says *ok*. Then a reset. | A is read: **an old value after "saved"** | B is newer: B is read, A is repaired |
+| Copy B gets the new value, then erasing copy A fails and leaves its old record intact; the job says *ok*. Then a reset. | A is read: **an old value after "saved"** | B is newer: B is read, A is repaired |
 | Power is lost between the two copies: A old, B new, both good. | A is read, and the difference is never noticed | B is read, A is repaired |
 
 *Table 3 — Why both copies are checked.*
 
-So the first job after a reset checks **both** copies. The good copy with the higher `seq` is
-**current**. A write uses `seq + 1`, or 1 when no copy is good. A u32 cannot wrap in practice: the
+So the **first job after a reset, read or write, checks both copies** before anything else. The good copy
+with the higher `seq` is **current**; with the same `seq`, copy 0 is. A write uses `seq + 1`, or 1 when no copy is good. A u32 cannot wrap in practice: the
 flash is worn out after 250 000 erases.
 
 ### D4. Write: the other copy first, then the current one
@@ -99,11 +99,19 @@ sequenceDiagram
    copy 0.
 2. Each copy: erase, program the record without the mark, program the mark, read everything back and
    compare.
-3. Then the second copy, **also when the first one failed** (SWS_NvM_00760, 00284).
-4. *ok* when at least one copy was written and checked. If only one was, *loss of redundancy* is
-   reported with it. *failed* when neither was.
+3. **If the first copy fails and the other one is good, the job stops** and ends with *failed*. The only
+   good copy is never erased. If there was no good copy to protect, the job goes on with the second.
+4. Then the second copy. If only one of the two was written, the job ends with *ok* and *redundancy lost*.
 
-`nvm_write()` copies the caller's value into the NVM's own buffer before it returns. The caller may
+**Step 3 is an owner decision (2026-12-26) and differs from AUTOSAR,** which goes on with the second copy
+(SWS_NvM_00760, 00284). Going on would erase the only good copy while the new value is nowhere yet: a power
+loss at that moment loses both. The price: with one sector broken for good, every later save fails, and
+says so.
+
+After a *failed* write the old value is still current. If the new value reached the flash after all (only its
+check failed), a read after the next reset may return it: old or new, never a mix.
+
+`nvm_write()` copies the caller's value into the record buffer (D5) before it returns. The caller may
 change its variable at once, and a value can't change halfway through a write (REQ-NVM-001).
 
 ### D5. Read: check, repair, and fall back to the default
@@ -120,14 +128,22 @@ change its variable at once, and a value can't change halfway through a write (R
 
 - **The repair is part of the read job.** The result stays *pending* until it is finished, so no
   background work can collide with the next request. A failed repair does not change the *ok*.
-- **At most one repair attempt per boot,** so a dying sector is not erased at every read.
+- **At most one repair attempt per boot,** so a dying sector is not erased at every read. After a failed
+  repair the state stays *lost* until the next reset. A write in between starts with the damaged copy anyway
+  (D4), so a successful write restores the redundancy.
+- **Where the data is held:** in one **record buffer**, a full record long. The two copies are first checked
+  step by step with a running checksum, without keeping their data. Then the current copy is read into the
+  record buffer and **checked there once more**. The caller's value and the repair both come from the buffer,
+  so what was checked is what is used. A write builds its record in the same buffer; only one job runs at a
+  time.
+- **The caller's `dst` must stay valid until the result is no longer *pending*.**
 - The redundancy state is one of *intact*, *repaired* or *lost*.
 - The caller's buffer is written once, when the job ends with a value. Otherwise it is not touched.
 
 ### D6. The interface
 
 ```c
-nvm_status_t     nvm_init(const nvm_cfg_t *cfg);   /* checks the config; no flash access */
+nvm_status_t     nvm_init(const nvm_cfg_t *cfg);   /* once, before the first job; no flash access */
 bool             nvm_read(uint8_t *dst);           /* true = accepted */
 bool             nvm_write(const uint8_t *src);    /* true = accepted, not yet saved */
 void             nvm_main(void);                   /* one step of the running job */
@@ -139,7 +155,11 @@ One call of `nvm_main()` does **at most one** of these: one erase, one program o
 configured step size (32 bytes on both nodes), or one blank check. A full 128-byte record then takes
 about 10 steps per copy, 20 per write.
 
-The package has no lock. All calls come from **one** task, as the node app arranges.
+`nvm_init()` is called once, before the first job. A second call is refused and changes nothing, also while
+a job is pending.
+
+The package has no lock. All calls come from **one** task: at the integration, one source file per node
+includes `nvm.h`, and a host test checks that no other file does.
 
 ### D7. Seen on the bench through one contract event
 
@@ -148,15 +168,20 @@ The package has no lock. All calls come from **one** task, as the node app arran
 - `arg0` = `seq` of the current copy, 0 if none
 - `arg1` = result, redundancy state and whether it was a read or a write
 
-`seq` goes up by one per save, so a capture across power cycles shows what survived. The event and its
+`seq` goes up by one per save, so a capture across power cycles shows what survived. An interrupted write has
+no event of its own, because the node is off: it shows in the first job after the reset, as *redundancy lost*
+or *repaired* with the old or the new `seq`. The event and its
 row in `events.csv` come with the integration into the nodes, not with the host-scored part of step 1a.
 
 ### D8. Tested by cutting power at every step
 
 The host fake (`wflash_fake`) already models erased and half-written words and a power loss after any
 number of steps. The tests run each write once per possible cut, in both of the fake's modes for a
-half-written word, then reset and read. The fake moves out of `shared/secoc_store/tests` first, so both
-stores can use it.
+half-written word, then reset and read. The fake now lives in `shared/hal/tests`, so both stores can use it.
+
+**On the bench,** at the integration: a bring-up switch `NVM_CUT_AFTER_STEP=<n>` resets the node after step *n*
+of a write, off by default and listed in `docs/hardware/kits.md`. A reset is not a power loss: it never leaves
+a half-written word. So a few runs also cut the supply by hand.
 
 ### D9. One layout file per node, and a tool that generates the config
 
@@ -191,6 +216,8 @@ default = "zeros"           # leave out: no default
   `min_spacing` to another one or used twice (reserved sectors included); a duplicate or zero ID; data
   that does not fit in a sector with its four words of overhead; not exactly two sectors; an unknown
   key; a default on a block marked `loss_must_be_noticed = true`.
+- **The reserved sectors cannot drift.** Until step 1d the freshness store's addresses are also macros in each
+  node's `secoc_app.c`. A host test reads both and fails when the layout and the code differ.
 - **Addresses are written by hand, never assigned by the tool.** An assigned address can move when a
   block is added, and a node with saved data would then read the wrong sector after an update. Moving a
   block is a migration (step 1c).
@@ -215,7 +242,17 @@ In step 1a a layout has one block. The tool already checks every sector in the f
 - **V2 — an erase may delay SecOC.** The CM0+ runs the flash erase *and* computes the MACs. The
   freshness store erases almost only at boot; the NVM erases while frames are running. The MAC
   timeout is **10 ms** (`CRYPTO_MAC_TIMEOUT_MS`): an erase that holds the CM0+ longer than that makes
-  SecOC drop good frames. Measure the erase time on both nodes before choosing when a write may run.
+  SecOC drop good frames. Measure the longest erase on both nodes, *T*, with MACs running, before any node
+  writes at run time. Then:
+
+  | *T* | Decision |
+  |---|---|
+  | up to 5 ms | write at any time |
+  | 5 to 50 ms | raise `CRYPTO_MAC_TIMEOUT_MS` to *T* + 5 ms. A frame waits, but stays inside the 100 ms cycle |
+  | more than 50 ms | no writes while frames run: save only before a planned reset or shutdown |
+
+  *Table 6 — When a write may run.* The task that calls `nvm_main()` is blocked for *T* as well. That is its
+  worst case, and step 2a's task monitoring must allow for it.
 
 ## Consequences
 
@@ -224,15 +261,19 @@ In step 1a a layout has one block. The tool already checks every sector in the f
 - (+) The behaviour has a public reference. We only have to explain the layout and D3.
 - (−) Twice the flash and twice the erases of a single copy. One erase per copy and save: with 250 000
   cycles, that is about 68 saves a day for 10 years. More needs step 1c.
-- (−) `nvm_main()` still blocks for one whole erase, because the HAL does.
-- (−) RAM: one block for the value being written, plus one step buffer.
-- (−) **Two faults at once can still lose or age the value:**
-  - The first copy fails to write, and power is lost while the second is written: both copies are
-    damaged, and the default is used.
-  - An erase fails and leaves the old record intact, the repair fails as well, and the newer copy later
-    goes bad: the old value is returned, with *redundancy lost*.
-
-  Accepted: each needs a flash fault plus a second event.
+- (−) `nvm_main()` still blocks for one whole erase, because the HAL does (Table 6).
+- (−) RAM: one record buffer (128 bytes at most) plus one step buffer (32 bytes).
+- (−) One broken sector stops all saving (D4, step 3). Each save reports *failed*, and the last good value
+  stays readable.
+- (−) **Several faults can still age the value.** Erasing the second copy fails and leaves the old record
+  intact, its repair fails as well, and the newer copy later goes bad: the old value is returned, with
+  *redundancy lost*. Accepted: it takes three separate faults.
+- (−) **A copy can go bad silently between two boots.** Both are checked at the first job after each reset, and
+  nothing checks them in between. The endurance (250 000 cycles) and retention (10 years) figures are from
+  the TRM; whether they hold *together* has to be read in the datasheet.
+- (−) **No protection against tampering.** The checksum finds faults, not attackers: whoever can write the
+  flash can put back an old record with a valid checksum. Fine for a comfort setting. Step 1d has to add
+  something for the SecOC epochs (a MAC over the record, or a counter that only goes up).
 
 ## Alternatives considered
 
@@ -240,8 +281,11 @@ In step 1a a layout has one block. The tool already checks every sector in the f
   the erases, and just as safe against a power loss. Not chosen: after a save, the other slot holds the
   *previous* value, so one decayed sector brings an old value back. With two equal copies it doesn't.
 - **Plain AUTOSAR read order, no sequence number.** Closer to the text. Rejected: Table 3.
-- **Stop after the first copy fails.** The old value stays untouched. Not chosen: one bad sector would
-  then block every later save, although the other sector still works. AUTOSAR continues too.
+- **Go on with the second copy after the first one failed,** as AUTOSAR does. Saves keep working with one bad
+  sector. Rejected by the owner: D4, step 3.
+- **Three sectors, used in turn** (a small log). The old value survives every write, also after a failed one,
+  and the wear is spread. Not chosen for 1a: half as much flash again and more to scan at boot. It is the
+  natural start for step 1c.
 - **A single copy.** Rejected: an interrupted write loses the old value (`phase-2.md` section 7).
 - **A synchronous write,** as the freshness store has. Simplest to use. Rejected: the caller would block
   for two erases, and AUTOSAR uses jobs. A caller that must wait can poll the result.

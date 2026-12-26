@@ -166,9 +166,8 @@ Builder does not build them.
 
 1. **One common package, both nodes.** The NVM lives in `shared/eeprom_emu`; the nodes differ only in
    config data (ADR-0004). It is integrated into both nodes at the same time.
-   - The flash port and the fake work flash sit inside `shared/secoc_store` today. Moving them to a
-     place both stores can use is glue work with Claude Code, not a Builder CR: a pure move has no
-     test that fails first.
+   - The fake work flash is in `shared/hal/tests` since 2026-12-26. The flash port still sits inside
+     `shared/secoc_store`; it moves with the integration, as glue work with Claude Code.
    - Node B's work-flash sector size is still assumed (ADR-0024 V1). 1a keeps its sectors 2 KB apart,
      as ADR-0024 does, so it does not depend on the answer.
    - The NVM never touches the freshness store's sectors.
@@ -187,7 +186,8 @@ Builder does not build them.
      writes, but an interrupted write loses the old value and gives the default.
 4. **Follow AUTOSAR Fee and NvM** (R22-11): writes and reads as jobs, results, and a configured default
    value when no copy is good. A small subset with our own names, not an AUTOSAR implementation. Where
-   `docs/requirements/nvm.md` is silent, the AUTOSAR documents decide.
+   `docs/requirements/nvm.md` is silent, the AUTOSAR documents decide. Two differences: a sequence number, and
+   a write that stops when its first copy fails, so the only good copy is never erased (ADR-0028 D3, D4).
 
 5. **One layout file per node, in TOML,** listing every user of the work flash. A tool checks it and
    generates the C config, as in AUTOSAR projects (ADR-0028 D9).
