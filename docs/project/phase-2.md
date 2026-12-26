@@ -77,8 +77,8 @@ This applies to every step that builds a feature: all of them except 1b.
    pull request. The Challenger attacks all of it. When I have accepted the ADR I do **not** merge yet.
 2. I write the **hidden exam**: about 10 hard scenarios, before the build starts. It stays out of
    the repo, the issues and the pull requests until the step is merged, because the agents can read
-   all of those. Its **SHA-256 goes into the week file before the build**, so a reader can check
-   that the exam came first.
+   all of those. Its **SHA-256 goes into the CR list** (`exam_sha256`), so a reader can check that the
+   exam came first. Without it, CI refuses the list.
 3. I merge that pull request. This approves the design and every CR, and the Builder starts at once.
 4. The Builder and the Inspector run, one CR after the other. I approve each pull request (gate 2).
 5. After the last merge, the exam is turned into tests and run on that commit.

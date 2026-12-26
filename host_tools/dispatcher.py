@@ -344,10 +344,18 @@ def main(argv=None, gh=run_gh):
         if args.paused:
             decision = _nothing(None, "paused (PIPELINE_PAUSED): no CR started")
         else:
-            number, why = cr_queue.next_cr(gh, args.owner, args.root)
-            decision = (_nothing(None, why) if number is None else
-                        _decide(number, {"ready"}, add={"building"}, remove={"ready"},
-                                start="build", line="building"))
+            try:
+                number, why = cr_queue.next_cr(gh, args.owner, args.root)
+                decision = (_nothing(None, why) if number is None else
+                            _decide(number, {"ready"}, add={"building"}, remove={"ready"},
+                                    start="build", line="building"))
+            except cr_queue.Refused as refused:
+                decision = _decide(refused.number, {"ready"}, add={"waiting-for-me"},
+                                   remove={"ready"}, line=f"not built: {refused.reason}")
+                decision.comment = {"issue": refused.number, "body": (
+                    f"**Not built: {refused.reason}.** The queue stops here, because later CRs may "
+                    "build on this one. Undo the edit, or change the list in a pull request; then "
+                    "replace `waiting-for-me` with `ready`.")}
     else:
         if args.builder:
             event = {"kind": "builder", "issue": args.issue, "result": args.builder}

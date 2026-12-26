@@ -172,6 +172,14 @@ rework push switches it off again.
 - **This replaces D5 for these CRs.** The owner's approval is the merged file, not a label. The picker
   takes a CR only when its issue text still equals what the file on `main` gives, and the merge was made by
   the owner. An edited issue is refused.
+- **A refused CR stops the queue** and goes to `waiting-for-me`, with a comment that says why. It is not
+  skipped, because the CRs after it in the list may build on it.
+- **The list carries the SHA-256 of the hidden exam** (`exam_sha256`, or `none:` and a reason). The merge
+  starts the Builder, so CI refuses a list whose exam does not exist yet.
+- **Running it again is safe.** Each CR has a key in the list; an existing issue is kept, updated while it
+  waits, or named in the comment when the Builder has already started it.
+- *Alternatives not taken:* two merges, first the ADR and then the list: a second look at the CRs, but one
+  more click and one more round. And a label per CR: easier to hold one back, but a click for each.
 - The Planner is no longer started. Small fixes and docs are done by the owner with Claude Code, without
   a CR.
 
