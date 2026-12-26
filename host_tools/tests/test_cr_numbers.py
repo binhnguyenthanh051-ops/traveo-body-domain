@@ -91,6 +91,19 @@ def test_ready_added_by_someone_else_does_not_start_the_clock():
     assert cr_numbers.numbers(events, OWNER)["ready_to_merge_min"] == 30
 
 
+def test_a_cr_from_a_list_starts_the_clock_when_it_is_picked():
+    # ADR-0026 D12: every CR of a list gets `ready` at the same moment, so from there the number
+    # would mostly count the queue.
+    bot = {"login": "github-actions[bot]"}
+
+    def at(label, minute):
+        return {"event": "labeled", "label": {"name": label}, "actor": bot,
+                "created_at": f"2027-01-10T10:{minute:02d}:00Z"}
+    events = [at("ready", 0), at("building", 30), at("rework", 40), at("building", 41),
+              {"event": "closed", "created_at": "2027-01-10T10:50:00Z"}]
+    assert cr_numbers.numbers(events, OWNER)["ready_to_merge_min"] == 20
+
+
 def test_rework_rounds_are_the_highest_round_label():
     # Consecutive failures keep `rework` on the CR, so it is added only once; round:N counts.
     events = [ev("10:00:00", "labeled", OWNER, "ready"),

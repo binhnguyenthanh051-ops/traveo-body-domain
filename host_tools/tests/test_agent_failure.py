@@ -18,8 +18,9 @@ SKIPPED = {"result": "skipped", "outputs": {}}
 
 def needs(**jobs):
     base = {"route": {"result": "success", "outputs": {"issue": "60"}}, "settle": SKIPPED,
-            "builder": SKIPPED, "inspector": SKIPPED, "planner": SKIPPED,
-            "challenger-design": SKIPPED, "challenger-breakdown": SKIPPED,
+            "builder": SKIPPED, "inspector": SKIPPED, "pick": SKIPPED,
+            "create-crs": SKIPPED,
+            "challenger-design": SKIPPED,
             "builder-rework": SKIPPED, "settle-rework": SKIPPED, "approval": SKIPPED}
     base.update({k.replace("_", "-"): v for k, v in jobs.items()})
     return base
@@ -37,8 +38,8 @@ def test_the_inspectors_failed_verdict_is_a_failure():
 
 
 @pytest.mark.parametrize("result", ["failure", "cancelled"])
-@pytest.mark.parametrize("job", ["route", "builder", "inspector", "planner", "challenger-design",
-                                 "challenger-breakdown", "builder-rework", "settle"])
+@pytest.mark.parametrize("job", ["route", "builder", "inspector", "create-crs", "challenger-design",
+                                 "builder-rework", "settle"])
 def test_a_job_that_crashed_or_timed_out_is_a_failure(job, result):
     assert agent_failure.failures(needs(**{job: {"result": result, "outputs": {}}})) == [job]
 
@@ -59,6 +60,18 @@ def test_a_failed_approval_request_tells_the_owner_to_merge_by_hand():
     n = needs(approval={"result": "failure", "outputs": {}})
     assert agent_failure.failures(n) == ["approval"]
     assert "by hand" in agent_failure.comment(["approval"], RUN)
+
+
+def test_a_pick_replaced_by_a_newer_one_is_no_failure():
+    # GitHub keeps one waiting run per group and cancels the older one; the newer one picks.
+    assert agent_failure.failures(needs(pick={"result": "cancelled", "outputs": {}})) == []
+    assert agent_failure.failures(needs(pick={"result": "failure", "outputs": {}})) == ["pick"]
+
+
+def test_a_failed_first_build_is_commented_on_the_cr_that_was_picked():
+    n = needs(pick={"result": "success", "outputs": {"issue": "43"}},
+              route={"result": "success", "outputs": {"issue": ""}})
+    assert agent_failure.target(n, "workflow_run", {"workflow_run": {"head_branch": "main"}}) == 43
 
 
 def test_the_target_is_the_issue_the_route_named():

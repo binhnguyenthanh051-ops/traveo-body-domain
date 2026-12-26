@@ -17,7 +17,7 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 EGRESS = ROOT / ".github" / "pipeline" / "egress.json"
-AGENT_WORKFLOWS = ["dispatcher.yml", "builder.yml", "inspector.yml", "planner.yml",
+AGENT_WORKFLOWS = ["dispatcher.yml", "builder.yml", "inspector.yml",
                    "challenger.yml", "approval.yml", "owner-approval.yml", "protected-paths.yml"]
 HARDEN = "step-security/harden-runner@"
 TELEMETRY_OFF = 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"'
@@ -54,7 +54,8 @@ def egress():
 
 
 def test_the_agent_workflows_have_runner_jobs():
-    # Guard for the parser: 16 jobs in eight workflows (ADR-0026 D9-D11 added three).
+    # Guard for the parser: 16 jobs in seven workflows (ADR-0026 D12-D13: pick and create-crs
+    # came, the Planner's two went).
     assert len(runner_jobs()) == 16
 
 
