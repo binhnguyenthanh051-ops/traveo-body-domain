@@ -13,8 +13,12 @@ import sys
 
 
 def run_gh(args, stdin=None):
-    return subprocess.run(["gh", *args], check=True, capture_output=True,
-                          text=True, encoding="utf-8", input=stdin).stdout
+    try:
+        return subprocess.run(["gh", *args], check=True, capture_output=True,
+                              text=True, encoding="utf-8", input=stdin).stdout
+    except subprocess.CalledProcessError as error:
+        print(error.stderr or "", file=sys.stderr)   # GitHub's own reason, for the job log
+        raise
 
 
 def main(argv=None, gh=run_gh):

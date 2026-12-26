@@ -121,9 +121,10 @@ starts jobs; it never pushes code.
 | 15 | I add `plan:bug` to an issue describing a bug in my words | not planned yet | → `planning` | Planner (bug report) |
 | 16 | Planner result: done | `planning` | → `planned` | nothing; I review the list on the issue (gate 1b) |
 | 17 | Planner result: blocked or failed | `planning` | → `waiting-for-me` | nothing |
-| 18 | I add `challenge` to a PR or issue that changes or links an ADR or design note | added by me | my `challenge` removed | Challenger (design) |
+| 18 | I add `challenge` to a PR or issue that changes or links an ADR or design note (to run it again) | added by me | my `challenge` removed | Challenger (design) |
 | 19 | Planner result: done, in breakdown mode | `planning` | → `planned` (as row 16) | Challenger (breakdown check), before gate 1b |
 | 20 | Challenger result: done or failed | none | none | nothing; reported in the status line |
+| 21 | I open a PR (or mark a draft ready) that adds or changes an ADR or a design note | opened by me, not a draft, not a fork | none | Challenger (design) |
 
 **Negative rows.** Each writes a status line and starts nothing:
 
@@ -132,6 +133,7 @@ starts jobs; it never pushes code.
 - **Fork:** a CI result or merge from a pull request whose head is not this repository.
 - **Someone else's label:** a label added by anyone but me (`ready`, `rework`, `draft`,
   `protected-change-approved`). The Dispatcher's own label changes start no new run.
+- **Someone else's pull request:** row 21 only starts on mine; an app's PR starts nothing.
 - **Comments:** never route, whoever writes them. Bot comments do not even start a run, so the
   status line cannot feed back into the Dispatcher.
 - **Rework cap:** rows 4, 7 and 9 at round 2 go to `waiting-for-me` instead. After my answer
@@ -165,6 +167,10 @@ starts jobs; it never pushes code.
   risks, untestable requirements, one thing to learn), or, after a breakdown, a check that
   every draft traces to the ADR and has testable acceptance criteria. It never approves and
   changes no label. A bug report from the Planner gets no check.
+- **A failure is commented** on its pull request or issue, with the run link
+  (`host_tools/agent_failure.py`, F-023): an agent that crashed, timed out or reported `failed`,
+  and the Dispatcher's own jobs. A failure with no issue or pull request (a nightly tick) stays on
+  the status line.
 - On-target tests are not limited to Saturday. The pipeline books the station and I plug in on
   a weeknight. No manual debugging on weeknights.
 - How the agents run is in ADR-0026: GitHub Actions jobs, acting as GitHub Apps.
@@ -285,6 +291,7 @@ stateDiagram-v2
 | The design was wrong, not the CR | the CR is paused; I change the ADR and pass gate 1a again |
 | CR fields missing | Builder does not start |
 | Queue empty | Builder waits |
+| An agent or the Dispatcher fails | a comment on the pull request or issue, with the run link |
 | A run did not happen (pipeline down) | every run leaves one status line, also when it did nothing ("no ready CR"); no line means the pipeline is down |
 
 **After I referee**
@@ -697,4 +704,6 @@ Rejected for now, to verify if the proposal is not enough:
   starts at my first `ready`, my choice), logged by row 13; pause switch behaviour (section 7).
 - 2026-11-14: section 13: egress blocked with a measured allowlist per job, sudo and Docker off
   (Challenger finding on #52).
+- 2026-12-26: the Challenger starts when I open a design pull request (row 21), and every failure is
+  commented (F-023).
 - M5 (SecOC) was closed before this pipeline starts.
