@@ -266,72 +266,60 @@
 <!-- BOARD DATA — the only block the Sunday retro task edits. Source of truth: docs/project/ in the repo. -->
 <script id="board-data" type="application/json">
 {
-  "rebuilt": "2026-11-16",
-  "source": "docs/project/plan.md + docs/project/weeks/2026-W47.md",
+  "rebuilt": "2026-12-26",
+  "source": "docs/project/plan.md + docs/project/phase-2.md + docs/project/weeks/2026-W53.md",
   "readyToApply": "2026-11-01",
   "jobSearch": "2026-12-01",
-  "subtitle": "Ready to apply since Nov 1. W46: stack_bound shipped, F-020/F-021/F-022 closed on silicon, the agent pipeline built and ADR-0026 accepted. Job search Dec 2026 – Feb 2027.",
+  "subtitle": "Phase 2: AI agents build features on the two-node network, and each step gets a score. Ready to apply since Nov 1. Job search Dec 2026 – Feb 2027. Checkpoint Jan 31.",
   "week": {
-    "code": "W47 · Nov 16–22",
-    "title": "Publish, close the stacks, start the TARA",
-    "budget": "~14 h (Fri 20 worked; retro moved to Mon 16: sick)",
-    "delivery": "Stack posts Parts VI + VII published · stack_bound MSP slice on silicon · full TARA draft",
+    "code": "W53 · Dec 28 – Jan 3",
+    "title": "Phase 2 starts small",
+    "budget": "~4 h project + 1 h job slot",
+    "delivery": "Phase 2 plan on main · NVM rules as requirements",
     "days": [
       {
-        "date": "2026-11-16",
+        "date": "2026-12-28",
+        "kind": "work",
+        "hours": "1 h",
+        "task": "Job slot: pick the 10 decisions you can defend, one line each; write the first if there's time."
+      },
+      {
+        "date": "2026-12-29",
+        "kind": "work",
+        "hours": "1 h",
+        "task": "Phase 2 plan on main (review, PR, merge); move password.txt into a password manager."
+      },
+      {
+        "date": "2026-12-30",
+        "kind": "work",
+        "hours": "1 h",
+        "task": "NVM requirements: the three \"never\" rules, each with an \"Observed by\" cell."
+      },
+      {
+        "date": "2026-12-31",
+        "kind": "off",
+        "hours": "—",
+        "task": "Off (New Year's Eve)."
+      },
+      {
+        "date": "2027-01-01",
+        "kind": "off",
+        "hours": "—",
+        "task": "Off."
+      },
+      {
+        "date": "2027-01-02",
+        "kind": "work",
+        "hours": "1 h",
+        "task": "Start ADR-0028, the NVM design for step 1a. Only if you have the energy."
+      },
+      {
+        "date": "2027-01-03",
         "kind": "retro",
         "hours": "1 h",
-        "task": "W46 retro + W47 plan (moved from Sun 15, sick). Sync main: PR #71's post files are untracked locally — compare, remove, pull."
-      },
-      {
-        "date": "2026-11-17",
-        "kind": "work",
-        "hours": "1.5 h",
-        "task": "Publish Part VI (Stacks 1/2) on Medium; read-through on the phone."
-      },
-      {
-        "date": "2026-11-18",
-        "kind": "work",
-        "hours": "2 h",
-        "task": "stack_bound MSP slice, tests first: REQ-SB-204..206 (test_main_stack)."
-      },
-      {
-        "date": "2026-11-19",
-        "kind": "work",
-        "hours": "2 h",
-        "task": "MSP on both app images; submodule bump; MSP high-water contract event; both images build + pass the stack gate; checklist final."
-      },
-      {
-        "date": "2026-11-20",
-        "kind": "work",
-        "hours": "2 h",
-        "task": "TARA draft, part 1 (worked this week): item + boundary, assets, damage scenarios, STRIDE threat scenarios."
-      },
-      {
-        "date": "2026-11-21",
-        "kind": "bench",
-        "hours": "3.5 h",
-        "task": "Bench: MSP static ≥ measured on both app cores + task-stack regression; then publish Part VII."
-      },
-      {
-        "date": "2026-11-22",
-        "kind": "retro",
-        "hours": "2 h",
-        "task": "10:00 retro + W48 plan; TARA draft, part 2: risk values, treatment, cybersecurity goals → full proposed ADR."
+        "task": "10:00 retro + W01 plan."
       }
-    ],
-    "checklist": {
-      "title": "Sat 21 bench pass criteria",
-      "goal": "Prep done Thu 19. MSP first; Part VII after the bench.",
-      "items": [
-        "P: both app images from the committed tree, stack gate passes, report has a main-stack section per app core.",
-        "P: MSP high-water visible from the normal image via a contract event; MSP region from the linker script (verify, don't guess).",
-        "MSP: static bound ≥ measured on Node A CM4 and Node B CM7 after ≥ 10 min of CAN load.",
-        "Tasks: measured ≤ static for every analysed task; lost: 0 in both captures.",
-        "Node A reset alone: FBL jumps, telemetry back, MSP event seen after reset.",
-        "docs/bench/2026-11-21/: both captures + msp_crosscheck.md."
-      ]
-    }
+    ]
   },
   "calendar": [
     {
@@ -407,13 +395,69 @@
       "focus": "Interview prep (“10 decisions I can defend”, mock design questions) · W47: stack_bound interrupt-stack slice · M6-lite starts early",
       "bench": "",
       "delivery": ""
+    },
+    {
+      "w": "W50",
+      "start": "2026-12-07",
+      "end": "2026-12-13",
+      "focus": "TARA closed",
+      "bench": "",
+      "delivery": "ADR-0027 accepted"
+    },
+    {
+      "w": "W51–52",
+      "start": "2026-12-14",
+      "end": "2026-12-27",
+      "focus": "On hold, direction agreed",
+      "bench": "",
+      "delivery": "Phase 2 direction"
+    },
+    {
+      "w": "W53",
+      "start": "2026-12-28",
+      "end": "2027-01-03",
+      "focus": "Phase 2 plan on main · NVM requirements",
+      "bench": "",
+      "delivery": "Plan + requirements"
+    },
+    {
+      "w": "W01",
+      "start": "2027-01-04",
+      "end": "2027-01-10",
+      "focus": "ADR-0028 (NVM, step 1a) + Challenger",
+      "bench": "",
+      "delivery": "ADR-0028 accepted"
+    },
+    {
+      "w": "W02",
+      "start": "2027-01-11",
+      "end": "2027-01-17",
+      "focus": "Hidden exam · Planner · first tiny CR",
+      "bench": "",
+      "delivery": "First NVM CR merged"
+    },
+    {
+      "w": "W03",
+      "start": "2027-01-18",
+      "end": "2027-01-24",
+      "focus": "Builder and Inspector on the rest of 1a · run the exam",
+      "bench": "",
+      "delivery": "1a scored on the host"
+    },
+    {
+      "w": "W04",
+      "start": "2027-01-25",
+      "end": "2027-01-31",
+      "focus": "Post · checkpoint Sun 31",
+      "bench": "",
+      "delivery": "1a post published"
     }
   ],
-  "bufferNote": "Shifted at the W42 retro: W41 was cancelled and W43 became M5B, so the ready-to-apply gate moved from Oct 25 to Nov 1 and interview prep has three weeks, not five.",
+  "bufferNote": "Phase 2 rows are an outline; only the coming week is planned per day. Every week also has the job slot. The bench session that integrates 1a into both nodes comes after the checkpoint.",
   "later": [
-    "Threat-model essay — safety + security as one defensive story (EP.21 + EP.24 merged).",
-    "Capstone retrospective (EP.26) — what I'd do differently; the overview as centrepiece.",
-    "Optional, only with spare energy: watchdog + safe-state hands-on (EP.22)."
+    "Main path: 1a first NVM block → 1b Prover → 2a task monitoring → 2b safe state + Attacker → 3 safety checker.",
+    "Storage extensions: 1c full NVM, 1d freshness into NVM, 1e fault memory.",
+    "End of the phase: threat-model essay and capstone retrospective."
   ],
   "rhythm": [
     {
@@ -442,9 +486,9 @@
     "Plan every week, day by day, at the Sunday retro. Only the coming week is planned per day.",
     "One small delivery or blog every 1–2 weeks.",
     "Retrospective every Sunday at 10:00.",
-    "Budget ~12 h/week; burst to ~20 h when there is more time, planned at the retro.",
+    "Budget 3–4 h/week for the project, plus one separate job slot (Monday) that wins a conflict. More is a bonus, never planned.",
     "Today's task is done today. Only sickness or an urgent matter moves it; write the reason in the retro. The time box still holds.",
-    "No new detours before Dec 6. A new idea gets one line in `docs/future-ideas.md`; a finding gets a row in `docs/project/findings.md`.",
+    "One step at a time (Phase 2). A new idea gets one line in `docs/future-ideas.md`; a finding gets a row in `docs/project/findings.md`.",
     "Commit at the end of every session, even work in progress.",
     "ADR/REQ ceremony only for decisions that will appear in a post.",
     "Finished early? Offer the next day's task, don't stop. Hard stop 22:30.",

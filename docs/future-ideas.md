@@ -99,6 +99,8 @@ UDS command that raises a module from contract-only to diagnostic.
 - **Owner decision 2026-11-05:** compile-time switches are fine for now.
 
 ## Other parked ideas
+- OTA with A/B banks (optional in Phase 2, not planned).
+- CAN intrusion detection (test it with `host_tools/secoc_attack`; optional in Phase 2, not planned).
 - Body High (Cortex-M7) board — unlocks cache + symmetric multicore hands-on (already noted in
   the roadmap's open items).
 - Hardware-in-the-loop CI (auto-flash + on-target tests).
