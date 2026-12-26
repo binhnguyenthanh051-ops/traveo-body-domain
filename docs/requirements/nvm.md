@@ -1,4 +1,4 @@
-# NVM requirements — `REQ-NVM-001..010`
+# NVM requirements — `REQ-NVM-001..011`
 
 **Status:** draft for the owner's review (2026-12-26). Scope: **Phase 2 step 1a**, one redundant block
 that survives power loss (`docs/project/phase-2.md`).
@@ -47,6 +47,7 @@ flash layout to the implementer, so the layout is our design (ADR-0028).
 | REQ-NVM-008 | No good copy: the default value, if configured, and the result says so | ADR-0028 D5 | ⏳ step 1a | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; at the integration `NVM_JOB` in the first job after the reset (ADR-0028 D7) |
 | REQ-NVM-009 | Reads and writes are jobs, one at a time | ADR-0028 D4, D6 | ⏳ step 1a | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; at the integration `NVM_JOB` in the first job after the reset (ADR-0028 D7) |
 | REQ-NVM-010 | Each node's layout is one TOML file; a tool checks it and generates the C config | ADR-0028 D9 | ⏳ step 1a | n/a — a host tool, not target behaviour | structural — the generator refuses a bad layout, and its `--check` runs in CI |
+| REQ-NVM-011 | A failed write is reported, and the last saved value stays the answer | ADR-0028 D3, D4 | ⏳ step 1a | deferred — integration into both nodes, after step 1a is scored | n/a — host-only in step 1a; at the integration `NVM_JOB` with the result *failed* (ADR-0028 D7) |
 
 ## Requirements
 
@@ -95,6 +96,8 @@ The NVM shall be one hardware-independent package for both nodes. It shall reach
 `hal_flash_if_t` and include no vendor header. What differs per node shall be configuration data. It
 shall never erase, program or read a sector outside its configuration; a configuration that cannot
 work (missing function, sectors not aligned or not distinct) shall be refused before any flash access.
+It shall be initialised once: a second initialisation shall be refused and change nothing, also while a job
+is pending.
 *(Decision 1, ADR-0001, ADR-0004.)*
 
 ### REQ-NVM-008 — default value
@@ -109,14 +112,8 @@ SWS_NvM_00657, 00172.)*
 A read or write request shall return at once with *accepted* or *not accepted*. The work shall be done
 in steps by a function the application calls regularly. The result shall be *pending* until the job
 ends, and readable afterwards. While a job is pending, every other request shall not be accepted and
-shall change nothing. A write shall end with
-*failed* when its first copy failed while the other one was good, or when both copies failed. After a
-*failed* write, reads shall return the last saved value until the next reset; after it, the last saved or the
-new value. *(Decision 4;
+shall change nothing. *(Decision 4;
 SWS_Fee_00022, 00025, 00026, 00172, 00174, SWS_NvM_00213.)*
-
-The NVM shall be initialised once. A second initialisation shall be refused and shall change nothing, also
-while a job is pending.
 
 *Accepted* is not *saved*: only the result says so (REQ-NVM-002). A caller that needs the value to be
 durable before it goes on waits for the result.
@@ -127,6 +124,12 @@ are not NVM blocks. The node's NVM configuration shall be generated from it and 
 hand. The generator shall refuse a layout that breaks a rule in ADR-0028 D9, name the rule and the entry,
 and write nothing. The same layout shall always give the same files. CI shall fail when the committed
 files do not match the layout. *(Decision 5; ADR-0004.)*
+
+### REQ-NVM-011 — a failed write
+A write shall end with *failed* when its first copy failed while the other one was good, or when both copies
+failed. After a *failed* write, reads shall return the last saved value until the next reset. After the reset
+they shall return the last saved value or the value of the failed write, never a mix. A later successful write
+shall win over every earlier one, failed or not, also after a reset. *(Rules 1 and 2; decision 3.)*
 
 ## Not in step 1a
 
