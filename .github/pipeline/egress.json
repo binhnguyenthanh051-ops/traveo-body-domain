@@ -17,6 +17,7 @@
   "jobs": {
     "dispatcher.yml route": ["github.com:443", "api.github.com:443"],
     "dispatcher.yml settle": ["github.com:443", "api.github.com:443"],
+    "dispatcher.yml report-failure": ["github.com:443", "api.github.com:443"],
     "dispatcher.yml status": ["api.github.com:443"],
     "dispatcher.yml settle-rework": ["github.com:443", "api.github.com:443"],
     "builder.yml build": [

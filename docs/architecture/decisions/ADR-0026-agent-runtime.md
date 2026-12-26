@@ -111,7 +111,7 @@ Agent jobs on pull request events (from step 5) start only when
 | Reviewer App token | reviewer jobs only, ≤ 1 h | comments and labels |
 | App private keys | the token-minting step only | minting new tokens: the crown jewel |
 | `RELEASE_DEPLOY_KEY` | the `release` environment only, after the owner approves the run | pushing any tag or branch the rulesets allow a deploy key: every tag, but not `main` |
-| `GITHUB_TOKEN` | every job | at most `issues: write` in `pick` and `report`; read-only elsewhere |
+| `GITHUB_TOKEN` | every job | at most `issues: write` and `pull-requests: write`, in the Dispatcher's own jobs (`route`, `report-failure`; revised 2026-12-26, F-023); read-only in every agent job. It cannot approve a pull request: the repository setting "Allow GitHub Actions to create and approve pull requests" is off |
 
 What remains open: a release on an **existing** tag cannot be blocked by permissions
 (Contents write allows it). The release check (step 9) flags any release not made by

@@ -32,6 +32,8 @@ PLAN_LABELS = {"plan:breakdown": "plan-breakdown", "plan:bug": "plan-bug"}
 CAP = 2                 # rework rounds before the owner referees
 REFEREE_ROUND = CAP + 1  # the one extra round after the owner's answer
 CR_BRANCH = re.compile(r"cr/(\d+)")
+# Row 21: the documents the Challenger reviews when the owner opens a pull request.
+DESIGN_DOC = re.compile(r"docs/architecture/decisions/ADR-\d{4}[^/]*\.md|docs/design/.+\.md")
 
 
 @dataclasses.dataclass
@@ -89,6 +91,18 @@ def route(event, labels, owner, paused):
 
     if kind == "comment":
         return _nothing(issue, f"comment by {event['actor']}: comments never route")
+
+    if kind == "opened":
+        if not event.get("same_repo", False):
+            return _nothing(issue, "pull request from a fork ignored")
+        if event["actor"] != owner:
+            return _nothing(issue, f"pull request opened by {event['actor']}: nothing to route")
+        if event.get("draft"):
+            return _nothing(issue, "draft pull request: the Challenger waits until it is ready")
+        if not event.get("design"):
+            return _nothing(issue, "pull request opened: no ADR or design note changed")
+        return _decide(issue, labels, start="challenge-design",
+                       line="pull request with a design change: the Challenger reviews it")
 
     if kind == "label":
         label, actor = event["label"], event["actor"]
@@ -210,6 +224,11 @@ def facts(event_name, payload):
     if event_name == "pull_request" and payload.get("action") == "labeled":
         return {"kind": "label", "issue": payload["number"],
                 "label": payload["label"]["name"], "actor": payload["sender"]["login"]}
+    if event_name == "pull_request" and payload.get("action") in ("opened", "ready_for_review"):
+        pr = payload["pull_request"]
+        return {"kind": "opened", "issue": payload["number"],
+                "actor": payload["sender"]["login"], "draft": bool(pr.get("draft")),
+                "same_repo": (pr["head"].get("repo") or {}).get("full_name") == repo}
     if event_name == "pull_request":
         pr = payload["pull_request"]
         issue = _cr_number(pr["head"]["ref"])
@@ -234,6 +253,17 @@ def issue_labels(gh, number):
         gh(["api", f"repos/{{owner}}/{{repo}}/issues/{number}/labels"]))}
 
 
+def changes_design(files):
+    """True when a pull request adds or changes an ADR or a design note (row 21)."""
+    return any(f.get("status") != "removed" and DESIGN_DOC.fullmatch(f["filename"])
+               for f in files)
+
+
+def pull_files(gh, number):
+    return json.loads(gh(["api", "--paginate",
+                          f"repos/{{owner}}/{{repo}}/pulls/{number}/files?per_page=100"]))
+
+
 def merge_numbers(gh, event, owner):
     """Row 13 logs the three numbers per CR (section 8). A timeline that cannot be read
     costs the numbers, never the routing: cr_numbers.py recomputes them later."""
@@ -245,8 +275,12 @@ def merge_numbers(gh, event, owner):
 
 
 def run_gh(args, stdin=None):
-    return subprocess.run(["gh", *args], check=True, capture_output=True,
-                          text=True, encoding="utf-8", input=stdin).stdout
+    try:
+        return subprocess.run(["gh", *args], check=True, capture_output=True,
+                              text=True, encoding="utf-8", input=stdin).stdout
+    except subprocess.CalledProcessError as error:
+        print(error.stderr or "", file=sys.stderr)   # GitHub's own reason, for the job log
+        raise
 
 
 def main(argv=None, gh=run_gh):
@@ -277,6 +311,9 @@ def main(argv=None, gh=run_gh):
         else:
             if event["kind"] == "tick" and not args.paused:
                 event["issue"], _ = cr_queue.pick(gh, args.owner, planner=args.planner_login)
+            if (event["kind"] == "opened" and not args.paused and event["same_repo"]
+                    and event["actor"] == args.owner):
+                event["design"] = changes_design(pull_files(gh, event["issue"]))
             labels = issue_labels(gh, event["issue"]) if event.get("issue") else set()
             decision = route(event, labels, args.owner, args.paused)
             if event["kind"] == "merged" and "done" in decision.add:
