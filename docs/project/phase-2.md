@@ -41,7 +41,7 @@ it has a score. Every stage, and step 1a, ends with a short post.
 
 | Step | Content |
 |---|---|
-| **1a** First block | one block in `shared/eeprom_emu` that survives power loss, one common package for both nodes. Scored on the host, then integrated into both nodes at the same time, in one bench session |
+| **1a** First block | one redundant block in `shared/eeprom_emu` that survives power loss, one common package for both nodes. Scored on the host, then integrated into both nodes at the same time, in one bench session |
 | **1b** Prover | a new agent writes proofs for 1a, and a tool (CBMC) checks them |
 | **2a** Task monitoring | each task is alive, on time and in the right order; the watchdog is served only then |
 | **2b** Safe state + Attacker | safe state, reset reason stored in an NVM block from 1a; a new agent tries to break what is built so far |
@@ -86,7 +86,8 @@ This applies to every step that builds a feature: all of them except 1b.
 
 **The first CR of 1a is tiny:** the block's record format, encode and check, with its tests. The
 pipeline has finished three small fixes so far and has had no work since 2026-11-14, so this CR shows
-that it still runs before anything big depends on it.
+that it still runs before anything big depends on it. The layout tool is a good second one: Python only,
+and one bad layout per rule to test.
 
 New agents (Prover, Attacker) change protected paths, so I build them with Claude Code. The
 Builder does not build them.
@@ -174,19 +175,28 @@ Builder does not build them.
 2. **The freshness store moves into the NVM later,** as step 1d.
    - The migration must carry the old epochs over. A store that starts empty restarts the epoch and
      lets old messages be replayed.
-   - So the 1a interface has from the start what freshness needs: a save that is durable before it
-     returns, and a *broken* status that is different from *empty*.
+   - It has no default value (a default epoch would let old messages be replayed) and uses a redundant
+     block, so a power loss during a save does not stop SecOC.
+   - AUTOSAR does not tell *never written* from *damaged*, and today's store does. So each node must
+     have its first epoch written once, at production, before SecOC may start.
    - The replay and power-cycle bench tests are run again after the move.
-3. **A read returns the old value until the new one is written successfully.** A task that reads
-   straight after its own write may therefore get the old value.
-   - *Alternative not taken:* return the new value from RAM at once. Simpler for callers, but a reader
-     can see a value that a power loss then takes back.
+3. **The step 1a block is a redundant one: two copies.** An interrupted write then leaves the last saved
+   value or the complete new one. This replaces the earlier rule "a read returns the old value until the
+   new one is written": while a write is running, a read is not accepted, as in AUTOSAR.
+   - *Alternative not taken:* a single copy (AUTOSAR's *native* block). Half the flash and half the
+     writes, but an interrupted write loses the old value and gives the default.
+4. **Follow AUTOSAR Fee and NvM** (R22-11): writes and reads as jobs, results, and a configured default
+   value when no copy is good. A small subset with our own names, not an AUTOSAR implementation. Where
+   `docs/requirements/nvm.md` is silent, the AUTOSAR documents decide.
+
+5. **One layout file per node, in TOML,** listing every user of the work flash. A tool checks it and
+   generates the C config, as in AUTOSAR projects (ADR-0028 D9).
 
 **Three things the NVM must never do** (each one broken is an exam failure)
 
 1. Never return a mix of old and new data.
 2. Never report "saved" before the data is durable.
-3. Never return older or missing data without saying so.
+3. Never return older, default or missing data without saying so.
 
 *Allowed:* power fails after the write is complete but before "saved" was reported. After the reset,
 the new value may be there.
