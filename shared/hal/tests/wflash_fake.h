@@ -8,7 +8,9 @@
  *   - blank_check: 1 only if every word in range is ERASED
  *   - read_checked (the DMA read): fails on an ERASED word (reading erased
  *     work flash raises an ECC error, TRM §9.3.1) and on a TORN word in
- *     TORN_ECC mode; in TORN_GARBAGE mode a torn word reads as wrong bits
+ *     TORN_ECC mode; the other modes are below
+ *   - a torn word may look blank, complete or broken, and in TORN_UNSTABLE mode
+ *     differently after each power_cycle() (ADR-0028 D8, D10)
  *   - read (a CPU read) is never expected: every call is counted
  *   - power loss: after N erase/program steps the next one is interrupted
  *     (its sector or word becomes TORN) and everything after fails until
@@ -25,17 +27,22 @@
 
 #define WF_BASE         0x14018000U     /* Node B small-sector region (cyt4bf8cds.h) */
 #define WF_SECTOR_SIZE  128U
-#define WF_SECTORS      4U
+#define WF_SECTORS      136U            /* two banks of 8 KB, and 1 KB nobody may touch */
 
 typedef enum {
     WF_TORN_ECC     = 0,    /* a torn word fails the checked read (uncorrectable ECC) */
-    WF_TORN_GARBAGE = 1     /* a torn word reads back as wrong bits, no ECC error */
+    WF_TORN_GARBAGE = 1,    /* a torn word reads back as wrong bits, no ECC error */
+    WF_TORN_BLANK = 2,      /* a torn word looks blank, but can't be programmed */
+    WF_TORN_COMPLETE = 3,   /* a torn word looks as if the program step had finished; after a
+                             * cut-off erase, as if the erase had not begun */
+    WF_TORN_UNSTABLE = 4    /* one of the four above, drawn per word at each start */
 } wf_torn_mode_t;
 
 extern const hal_flash_if_t g_wflash_fake;
 
 void     wflash_fake_reset(void);                  /* all erased, powered, no limits */
 void     wflash_fake_set_torn_mode(wf_torn_mode_t mode);
+void     wflash_fake_set_seed(uint32_t seed);      /* of TORN_UNSTABLE; reset() sets 1 */
 void     wflash_fake_fail_after(int steps);        /* steps complete, the next is interrupted */
 void     wflash_fake_power_cycle(void);            /* power back, no limit; contents persist */
 void     wflash_fake_decay_word(uint32_t addr);    /* a programmed word goes TORN (retention) */
