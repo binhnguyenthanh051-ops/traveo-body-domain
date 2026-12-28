@@ -42,6 +42,19 @@ specification of the fix. Where the owner disagrees with the Inspector, the owne
    the publishing after you finish.
 8. Commit messages: Conventional Commits, ending with `Refs #<issue>`.
 
+## Commands you may run
+
+Nobody is there to approve anything else, so any other command is refused:
+
+- `make test` (every host test, your new target included) and `make lint`
+- `python -m pytest host_tools` with any options
+- `python host_tools/trace_report.py` with any options, `python host_tools/gen_log_events.py --check`
+- `git status`, `git diff`, `git log`, `git show`, `git add`, `git commit`
+
+`python3`, `gcc` and a single target such as `make test_log` are **not** allowed. Run each command alone, without a pipe or `&&`. A refusal of
+one command says nothing about the others: before you report that you can't build or test, run `make test` exactly as written here, and
+quote its output. If you need a number you can't compute with these commands, look for it in the design first, then ask.
+
 ## When you finish
 
 Write `.pipeline/result.md` (this folder is git-ignored). The first line is exactly one of:
