@@ -156,3 +156,17 @@ def test_the_sandbox_is_installed_and_tried_before_the_agent(key):
     tried = next(i for i, step in enumerate(s) if "bwrap --ro-bind" in step and "command -v socat" in step)
     agent = next(i for i, step in enumerate(s) if "anthropics/claude-code-action@" in step)
     assert install < drop < tried < agent
+
+
+# --- one Ubuntu server (F-030) ----------------------------------------------------------------
+# GitHub's machines run in different clouds, each with a package server of its own region. Only
+# the central one is on the allowlist, so apt has to be told to use it.
+
+@pytest.mark.parametrize("key", sorted(NEEDS_SUDO))
+def test_apt_uses_the_one_allowed_ubuntu_server(key):
+    tools = next(s for s in steps(runner_jobs()[key]) if "apt-get install" in s)
+    lines = [line.strip() for line in tools.splitlines()]
+    server = lines.index('echo "https://archive.ubuntu.com/ubuntu/" | sudo tee /etc/apt/apt-mirrors.txt')
+    assert server < next(i for i, line in enumerate(lines) if "apt-get update" in line)
+    _, hosts = policy(steps(runner_jobs()[key])[0])
+    assert [h for h in hosts if "archive.ubuntu.com" in h] == ["archive.ubuntu.com:443"]
