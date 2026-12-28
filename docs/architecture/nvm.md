@@ -129,9 +129,10 @@ It exists today (`shared/hal/include/hal.h`). Reading erased or half-written fla
 
 - **[ARC-NVM-020]** Fee reads the flash only with `read_checked`, and only where `blank_check` found it not blank. It never
   uses the plain `read`. (REQ-NVM-006)
-- **[ARC-NVM-021]** Words 0 to 3 of an entry also count as damaged when the kind is unknown, the length is not allowed, or
-  the data does not lie between the entry and the end of the bank, on a word boundary and below the data of all good entries
-  before it. So Fee never reads outside the bank, whatever is in the flash. (REQ-NVM-004, REQ-NVM-006, REQ-NVM-007)
+- **[ARC-NVM-021]** Words 0 to 3 of an entry also count as damaged when the kind is unknown, the length or place is not
+  allowed for the kind, or the data does not lie between the entry and the end of the bank, on a word boundary and below the
+  data of all good entries before it. So Fee never reads outside the bank, whatever is in the flash. (REQ-NVM-004,
+  REQ-NVM-006, REQ-NVM-007)
 
 ## 3. Using it
 
@@ -190,21 +191,43 @@ same size, so a damaged one never hides those after it. One empty entry always s
 | 8 | `READY` = `0x5245_4459`: the erase has finished |
 | 9 | `ACTIVE` = `0xAC71_AC71`: every value was copied and checked |
 | 10 | `DECIDED`: yes = `0x5E77_1ED0`, no = `0xABA2_D02E` (6.2) |
-| 11 | not used |
+| 11 | not used, stays blank |
 
 **Table 6.** One entry, 6 words (24 bytes).
 
 | Word | Content |
 |---|---|
 | 0 | length in bytes (16 bits, low half; 0 for kinds 2 and 3) · block ID (16) |
-| 1 | place of the data (16 bits, bytes from the start of the bank) · version (8) · kind (8): 1 data, 2 lost, 3 invalidated |
-| 2 | CRC-32 of the data, with its padding |
+| 1 | place of the data (16 bits, low half: bytes from the start of the bank; 0 for kinds 2 and 3) · version (8) · kind (8, top): 1 data, 2 lost, 3 invalidated |
+| 2 | CRC-32 of the data, with its padding. 0 when there is no data |
 | 3 | CRC-32 of words 0 to 2 |
-| 4 | `VALID` = `0xC0DE` and the block ID (low half): the data is complete and checked |
+| 4 | `VALID`: `0xC0DE` in the high half, the block ID in the low half. The data is complete and checked |
 | 5 | `DECIDED`: as in the bank header |
 
-- **[ARC-NVM-030]** The bank header is stored as in Table 5. (REQ-NVM-014)
-- **[ARC-NVM-031]** An entry is stored as in Table 6. Its data is padded with zeros to full words. (REQ-NVM-014)
+`READY`, `ACTIVE`, `VALID` and `DECIDED` are programmed later than the words before them, each in its own step (5.1, 5.2). Until then they
+are blank (`0xFFFF_FFFF`).
+
+**Example.** The exact bytes in flash, after every step is done. Bank number 7 with 8 KB; block 3 in version 2 with the five bytes `01` to
+`05`, as the first data of the bank; block 4 in version 1, lost.
+
+```text
+bank header
+  0000: 31 45 45 46 07 00 00 00 00 20 00 00 39 F0 D5 B4
+  0010: 31 45 45 46 07 00 00 00 00 20 00 00 39 F0 D5 B4
+  0020: 59 44 45 52 71 AC 71 AC D0 1E 77 5E FF FF FF FF
+entry with data
+  0030: 05 00 03 00 F8 1F 02 01 82 EA DD 7A A9 69 92 A2
+  0040: 03 00 DE C0 D0 1E 77 5E
+entry of a lost value
+  0048: 00 00 04 00 00 00 01 02 00 00 00 00 D0 E6 A2 C3
+  0058: 04 00 DE C0 D0 1E 77 5E
+data of block 3
+  1FF8: 01 02 03 04 05 00 00 00
+```
+
+- **[ARC-NVM-030]** The bank header is stored as in Table 5 and in the example. (REQ-NVM-014)
+- **[ARC-NVM-031]** An entry is stored as in Table 6 and in the example. Its data is padded with zeros to full words.
+  (REQ-NVM-014)
 - **[ARC-NVM-032]** Entries are appended from the front of the bank, data from the back. At least one blank entry stays
   between them. (REQ-NVM-014)
 - **[ARC-NVM-033]** All words are little-endian, and all CRCs are CRC-32 (IEEE 802.3). (REQ-NVM-014)

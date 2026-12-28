@@ -95,9 +95,9 @@ The binding statements of `docs/architecture/nvm.md`.
 | ARC-NVM-015 | Version and length (1 to 2048 bytes) are stored with every value, and `fee_info` reports them after a read. | REQ-NVM-004 | — | — | ❌ no-impl, no-test |
 | ARC-NVM-016 | `fee_erase_due` is true as long as the bank that is not active is not ready for a switch. | REQ-NVM-017 | — | — | ❌ no-impl, no-test |
 | ARC-NVM-020 | Fee reads the flash only with `read_checked`, and only where `blank_check` found it not blank. It never uses the plain `read`. | REQ-NVM-006 | — | — | ❌ no-impl, no-test |
-| ARC-NVM-021 | Words 0 to 3 of an entry also count as damaged when the kind is unknown, the length is not allowed, or the data does not lie between the entry and the end of the bank, on a word boundary and below the data of all good entries before it. So Fee never reads outside the bank, whatever is in the flash. | REQ-NVM-004, REQ-NVM-006, REQ-NVM-007 | — | — | ❌ no-impl, no-test |
-| ARC-NVM-030 | The bank header is stored as in Table 5. | REQ-NVM-014 | — | — | ❌ no-impl, no-test |
-| ARC-NVM-031 | An entry is stored as in Table 6. Its data is padded with zeros to full words. | REQ-NVM-014 | — | — | ❌ no-impl, no-test |
+| ARC-NVM-021 | Words 0 to 3 of an entry also count as damaged when the kind is unknown, the length or place is not allowed for the kind, or the data does not lie between the entry and the end of the bank, on a word boundary and below the data of all good entries before it. So Fee never reads outside the bank, whatever is in the flash. | REQ-NVM-004, REQ-NVM-006, REQ-NVM-007 | — | — | ❌ no-impl, no-test |
+| ARC-NVM-030 | The bank header is stored as in Table 5 and in the example. | REQ-NVM-014 | — | — | ❌ no-impl, no-test |
+| ARC-NVM-031 | An entry is stored as in Table 6 and in the example. Its data is padded with zeros to full words. | REQ-NVM-014 | — | — | ❌ no-impl, no-test |
 | ARC-NVM-032 | Entries are appended from the front of the bank, data from the back. At least one blank entry stays between them. | REQ-NVM-014 | — | — | ❌ no-impl, no-test |
 | ARC-NVM-033 | All words are little-endian, and all CRCs are CRC-32 (IEEE 802.3). | REQ-NVM-014 | — | — | ❌ no-impl, no-test |
 | ARC-NVM-034 | An entry is complete when `VALID` or a *yes* in `DECIDED` is good, and `DECIDED` is not *no*. The current value of an ID is its newest complete entry in the active bank with the higher number. | REQ-NVM-002 | — | — | ❌ no-impl, no-test |
