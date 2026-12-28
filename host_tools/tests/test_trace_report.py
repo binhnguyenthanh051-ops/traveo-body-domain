@@ -160,6 +160,13 @@ def test_bad_trace_to_missing_subdecision_is_a_gap(tmp_path):
     assert any("ADR-0042 D9" in g.detail for g in model.gaps)
 
 
+def test_decisions_named_with_their_adr_in_the_matrix_are_kept(tmp_path):
+    md = REQS_HEADER + matrix([("REQ-DEMO-001", "ADR-0042 D1, D2", "`test_demo`", f"`{CAPTURE}`")]) + \
+        "\n### REQ-DEMO-001 — title\nNo reference here.\n"
+    model = trace_report.build_model(make_repo(tmp_path, md, GOOD_SOURCES))
+    assert model.reqs[0].traces == [("ADR-0042", 1), ("ADR-0042", 2)] and model.gaps == []
+
+
 def test_matrix_drift_when_named_test_lacks_the_tag(tmp_path):
     md = REQS_HEADER + matrix(
         [("REQ-DEMO-001", "D1", "`test_demo`, `test_other`, `test_ghost`", f"`{CAPTURE}`")]) + \
@@ -350,5 +357,102 @@ def test_no_broken_trace_anywhere_in_the_repo():
     the report."""
     root = pathlib.Path(__file__).resolve().parents[2]
     broken = [(g.kind, g.id, g.where) for g in trace_report.build_model(root).gaps
-              if g.kind in ("dangling", "bad-trace")]
+              if g.kind in ("dangling", "bad-trace", "malformed", "arc-no-req", "arc-duplicate", "req-no-arc")]
     assert broken == []
+
+
+# --- design statements (ARC-*, docs/rules/ArchitectureDocs.md) --------------
+
+ARC_PAGE = """# Demo architecture
+
+An explanation without an ID is not binding.
+
+**[ARC-DEMO-001]** The demo writes the value
+before the mark. (REQ-DEMO-001)
+
+- **[ARC-DEMO-002]** It reads both back. (REQ-DEMO-001, ADR-0042 D2)
+- A plain bullet (REQ-DEMO-001) is an explanation.
+"""
+
+
+def arc_repo(tmp_path, page=ARC_PAGE, sources=None, reqs=("REQ-DEMO-001",)):
+    md = REQS_HEADER + matrix([(r, "D1", "", "n/a — fixture") for r in reqs]) + body(*reqs)
+    if sources is None:
+        sources = {"mod/src/demo.c": tag("impl", "ARC-DEMO-001") + tag("impl", "ARC-DEMO-002"),
+                   "mod/tests/test_demo.c": tag("test", "ARC-DEMO-001") + tag("test", "ARC-DEMO-002")}
+    return make_repo(tmp_path, md, sources, extra={"docs/architecture/demo.md": page})
+
+
+def test_a_design_statement_has_its_text_and_requirements(tmp_path):
+    arcs = trace_report.build_model(arc_repo(tmp_path)).arcs
+    assert [(a.id, a.text, a.reqs) for a in arcs] == [
+        ("ARC-DEMO-001", "The demo writes the value before the mark.", ["REQ-DEMO-001"]),
+        ("ARC-DEMO-002", "It reads both back.", ["REQ-DEMO-001"])]
+    assert arcs[1].traces == [("ADR-0042", 2)]
+
+
+def test_a_requirement_is_covered_by_the_tags_of_all_its_statements(tmp_path):
+    assert trace_report.build_model(arc_repo(tmp_path)).gaps == []
+
+
+def test_one_untested_statement_leaves_its_requirement_untested(tmp_path):
+    root = arc_repo(tmp_path)
+    (root / "mod/tests/test_demo.c").write_text(tag("test", "ARC-DEMO-001"), encoding="utf-8")
+    assert kinds(trace_report.build_model(root)) == [
+        ("no-test", "ARC-DEMO-002"), ("no-test", "REQ-DEMO-001")]
+
+
+def test_a_direct_tag_on_the_requirement_does_not_cover_its_statements(tmp_path):
+    root = arc_repo(tmp_path, sources={
+        "mod/src/demo.c": tag("impl", "REQ-DEMO-001"), "mod/tests/test_demo.c": tag("test", "REQ-DEMO-001")})
+    assert kinds(trace_report.build_model(root)) == [
+        ("no-impl", "ARC-DEMO-001"), ("no-impl", "ARC-DEMO-002"),
+        ("no-test", "ARC-DEMO-001"), ("no-test", "ARC-DEMO-002")]
+
+
+def test_a_requirement_without_a_statement_is_a_gap_where_the_area_has_a_page(tmp_path):
+    root = arc_repo(tmp_path, reqs=("REQ-DEMO-001", "REQ-DEMO-002"))
+    assert ("req-no-arc", "REQ-DEMO-002") in kinds(trace_report.build_model(root))
+
+
+def test_an_area_without_design_statements_has_no_such_gap(tmp_path):
+    assert trace_report.build_model(good_repo(tmp_path)).gaps == []
+
+
+@pytest.mark.parametrize("line,gap", [
+    ("**[ARC-DEMO-003]** No requirement.", ("arc-no-req", "ARC-DEMO-003")),
+    ("**[ARC-DEMO-003]** The brackets (REQ-DEMO-001) are not at the end.", ("arc-no-req", "ARC-DEMO-003")),
+    ("**[ARC-DEMO-003]** Unknown. (REQ-DEMO-099)", ("bad-trace", "ARC-DEMO-003")),
+    ("**[ARC-DEMO-003]** Unknown. (REQ-DEMO-001, ADR-0042 D9)", ("bad-trace", "ARC-DEMO-003")),
+    ("**[ARC-DEMO-001]** Used twice. (REQ-DEMO-001)", ("arc-duplicate", "ARC-DEMO-001")),
+    ("**[ARC-DEMO-3]** Bad ID. (REQ-DEMO-001)", ("malformed", "ARC-DEMO-3")),
+])
+def test_a_broken_design_statement_is_a_gap(tmp_path, line, gap):
+    root = arc_repo(tmp_path, page=ARC_PAGE + "\n" + line + "\n")
+    assert gap in kinds(trace_report.build_model(root))
+
+
+def test_a_tag_for_an_unknown_statement_is_dangling(tmp_path):
+    root = arc_repo(tmp_path)
+    (root / "mod/src/more.c").write_text(tag("impl", "ARC-DEMO-077") + tag("impl", "ARC-DEMO-7"), encoding="utf-8")
+    found = kinds(trace_report.build_model(root))
+    assert ("dangling", "ARC-DEMO-077") in found and ("malformed", "ARC-DEMO-7") in found
+
+
+def test_a_statement_in_a_code_block_is_an_example(tmp_path):
+    root = arc_repo(tmp_path, page=ARC_PAGE + "\n```markdown\n**[ARC-DEMO-050]** Example. (REQ-X-001)\n```\n")
+    assert trace_report.build_model(root).gaps == []
+
+
+def test_the_report_lists_statements_and_links_them_to_requirements(tmp_path):
+    report = trace_report.render(trace_report.build_model(arc_repo(tmp_path)))
+    assert "## ARC-DEMO" in report
+    assert "| ARC-DEMO-001 | The demo writes the value before the mark. | REQ-DEMO-001 |" in report
+    req_row = next(l for l in report.splitlines() if l.startswith("| REQ-DEMO-001 |"))
+    assert "ARC-DEMO-001, ARC-DEMO-002" in req_row
+
+
+def test_the_gate_works_for_statements_too(tmp_path):
+    root = arc_repo(tmp_path, sources={"mod/src/demo.c": "/* none */\n"})
+    assert trace_report.main(["--root", str(root), "--gate", "ARC-OTHER", "--gate", "REQ-OTHER"]) == 0
+    assert trace_report.main(["--root", str(root), "--gate", "ARC-DEMO"]) == 1
