@@ -92,13 +92,17 @@ what = """
 The writing mode: a new chip is formatted, and `fee_write` and `fee_invalidate` append an entry (`docs/architecture/nvm.md`,
 section 5.1). The bank switch is the CR after next: until then a save that does not fit, whose data place is not
 blank, or that has a failed step ends with `FEE_FAILED` at once (`test_interim_*`).
-Builds ARC-NVM-011, ARC-NVM-032, ARC-NVM-040, ARC-NVM-041, ARC-NVM-042, ARC-NVM-043, ARC-NVM-044, ARC-NVM-061. Tag the code and the tests with these IDs
-(`docs/traceability-convention.md`)."""
+Builds ARC-NVM-011, ARC-NVM-032, ARC-NVM-040, ARC-NVM-041, ARC-NVM-042, ARC-NVM-043, ARC-NVM-044, ARC-NVM-014, ARC-NVM-016, ARC-NVM-061, ARC-NVM-066. Tag the code and the tests with these IDs
+(`docs/traceability-convention.md`).
+The start changes in both modes: the entries decide whether an area without an active bank holds data (ARC-NVM-061, changed on
+2026-12-28). Tests of `fee-start` that expect `BROKEN` because of a mark alone are replaced."""
 decisions = ["D2", "D3", "D4", "D6"]
 requirements = ["REQ-NVM-001", "REQ-NVM-002", "REQ-NVM-003", "REQ-NVM-009", "REQ-NVM-011"]
 level = "host"
 criteria = [
-  "On a blank flash the start formats bank 0 with number 1; with traces of an old bank but none active, it changes nothing and the state is `BROKEN`.",
+  "On a blank flash the start formats bank 0 with number 1, without an erase. Without an active bank, but with a good entry or a good `VALID` in either bank, it changes nothing and the state is `BROKEN`.",
+  "Power cut at every step of the first format, in every mode of the fake, then once more at every step of the start after it: the next start with erases allowed ends in `IDLE`, and a save and a read work.",
+  "Without an active bank and without a readable entry, whatever the headers and marks hold: if bank 0 is not blank, the state stays `STARTING` and `fee_erase_due` is true until erases are allowed; then bank 0 is erased and formatted.",
   "After a save that ends with `FEE_OK`, a read returns the new value, version and length, also after a reset; other IDs are unchanged.",
   "A save makes no erase call and never programs a word outside its own entry and data.",
   "The order is words 0 to 3, data, `VALID`, `DECIDED`, and each of them is read back before the next is programmed.",
@@ -225,7 +229,7 @@ decisions = ["D15"]
 requirements = ["REQ-NVM-019", "REQ-NVM-017"]
 level = "host"
 criteria = [
-  "From each of these, `fee_clear` ends with `FEE_OK`, every ID gives `FEE_NO_DATA`, and a save and a read work, also after a reset: a normal area with data, two banks with traces but none active, and a newer format in one bank or in both.",
+  "From each of these, `fee_clear` ends with `FEE_OK`, every ID gives `FEE_NO_DATA`, and a save and a read work, also after a reset: a normal area with data, an area with entries but no active bank, and a newer format in one bank or in both.",
   "It is refused in read-only mode, during a job and while the start is running, and then changes nothing.",
   "While erases are not allowed it ends with `FEE_ERASE_NEEDED`, and the fake counts no erase and no program call.",
   "Power cut at every step, in every mode of the fake: after the reset, `fee_clear` called again ends with `FEE_OK` and the area works.",
