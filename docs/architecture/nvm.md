@@ -45,6 +45,7 @@ bool             nvm_write(nvm_id_t id, const void *src);
 nvm_result_t     nvm_result(nvm_id_t id);
 void             nvm_main(void);
 bool             nvm_flush_done(void);    /* before a planned reset */
+bool             nvm_clear(void);         /* erases everything: workshop or factory only */
 ```
 
 - A request returns at once: `true` means accepted, **not** saved. `nvm_write` copies the value first.
@@ -78,6 +79,7 @@ fee_init_t   fee_init(fee_t *f, const fee_area_t *area, const hal_flash_if_t *fl
 bool         fee_read (fee_t *f, uint16_t id, uint8_t *dst, uint16_t size);
 bool         fee_write(fee_t *f, uint16_t id, uint8_t version, const uint8_t *src, uint16_t length);
 bool         fee_invalidate(fee_t *f, uint16_t id);
+bool         fee_clear(fee_t *f);          /* erases everything: workshop or factory only */
 void         fee_main(fee_t *f);
 fee_state_t  fee_state(const fee_t *f);    /* STARTING, IDLE, BUSY, BUSY_INTERNAL, BROKEN */
 fee_result_t fee_result(const fee_t *f);   /* Table 4 */
@@ -108,7 +110,7 @@ bool         fee_erase_due(const fee_t *f); /* the other bank is not ready yet *
 | `FEE_FAILED` | — | not saved: the old value is still the answer |
 | `FEE_ERASE_NEEDED` | — | not saved, because it needs an erase and none is allowed now. Try again when it is |
 
-- **[ARC-NVM-010]** Fee runs one job at a time: a read, a save or an invalidation. A request during a job, or before the
+- **[ARC-NVM-010]** Fee runs one job at a time: a read, a save, an invalidation or a clear. A request during a job, or before the
   start has finished, is refused and changes nothing. (REQ-NVM-009)
 - **[ARC-NVM-011]** One call of `fee_main` makes at most one erase or program call, or at most 8 reads and blank checks of
   up to 32 bytes each. (REQ-NVM-009)
@@ -309,12 +311,20 @@ and everything can be read.
   not *no*. (REQ-NVM-013)
 - **[ARC-NVM-061]** Without an active bank, Fee formats bank 0 only if there is no trace of an `ACTIVE` or a *yes* either.
   Otherwise the state is `BROKEN` and nothing is erased. (REQ-NVM-004)
-- **[ARC-NVM-062]** If the header of either bank has a good CRC but another format, the state is `BROKEN`. In this
-  state every request is refused, and nothing is erased or programmed. (REQ-NVM-014)
+- **[ARC-NVM-062]** If the header of either bank has a good CRC but another format, the state is `BROKEN`. In this state
+  every request except `fee_clear` is refused, and nothing else erases or programs. (REQ-NVM-014)
 - **[ARC-NVM-063]** Bank numbers go from 1 to `0xFFFF_FFFE`. A header with another number is not valid. In the last bank a
   save that doesn't fit ends with `FEE_FAILED`. (REQ-NVM-013)
+- **[ARC-NVM-064]** `fee_clear` erases both banks and formats the area like a new chip. It is accepted in writing mode, in
+  the states `IDLE` and `BROKEN`. It is a job: if erases are not allowed, it ends with `FEE_ERASE_NEEDED` and changes
+  nothing. (REQ-NVM-019)
+- **[ARC-NVM-065]** Fee never clears an area by itself, whatever it finds. (REQ-NVM-019)
 
 In read-only mode, Fee never formats: a new chip simply has no data.
+
+**The way out of `BROKEN`.** All data is given up on purpose, so only a person may decide it: the application calls `nvm_clear()`
+from a protected workshop or factory command, never from its normal start. After a power cut during `fee_clear`, the content is
+undefined until it is called again and ends with `FEE_OK`. Other areas, and the freshness store, are not touched.
 
 **Why both banks are checked for another format.** After its first switch, a newer software leaves one bank in the new format and
 one in the old. An older software that looked only for banks it knows would return old values, and later erase the new ones. The
@@ -338,7 +348,7 @@ headers.
 | A sector can't be erased any more | saves go on until the active bank is full, then they end with `FAILED`. Everything stays readable |
 | Saves are cut or fail again and again | each try uses up its entry and data; the next switch wins the space back |
 | An entry points outside the bank | that block is `LOST`, and nothing outside is read |
-| A newer format in one of the banks | `BROKEN`, nothing is changed |
+| A newer format in one of the banks | `BROKEN`, nothing is changed. The way out is the newer software, or `nvm_clear()` |
 
 ### 6.2 Why there is a word `DECIDED`
 
@@ -363,7 +373,7 @@ from it, and step 1a is scored. It is added when the score is in.
 | Case | Runs | Result |
 |---|---|---|
 | One cut, then several starts, half-written words changing at each start | 226 steps × 20 | always the old or the new value, and always the same one |
-| A second cut during the recovery | 20 340 | 20 336 correct. 3 times a value changed once more between the old and the new one, once the first format of a new chip ended in `BROKEN` |
+| A second cut during the recovery | 20 340 | 20 336 correct. 3 times a value changed once more between the old and the new one, once the first format of a new chip ended in `BROKEN` (no data to lose; `fee_clear` solves it) |
 | One decayed word, each word in turn | 134 | never a wrong value; at most one block lost, and reported |
 
 **The limit that stays:** two cuts in a row that hit the last two words of the same record, with both words unstable. The
@@ -399,7 +409,7 @@ The limits in V2 are a proposal until *T* is known. 5 ms is half of the MAC time
 **Seen on the bench:**
 
 - **[ARC-NVM-080]** Each finished job sends the contract event `LOG_EVT_NVM_JOB` once. `arg0` is the bank number (high half) and
-  entry number (low half) of the current value, or 0. `arg1` is the block ID (bits 31 to 16), the kind of job (bits 15 to 8: 1 read, 2 save, 3 invalidate) and the result (bits 7 to 0, in the order of Table 4 from 0).
+  entry number (low half) of the current value, or 0. `arg1` is the block ID (bits 31 to 16), the kind of job (bits 15 to 8: 1 read, 2 save, 3 invalidate, 4 clear) and the result (bits 7 to 0, in the order of Table 4 from 0).
   (REQ-NVM-002, REQ-NVM-004)
 
 ## 8. Software updates
@@ -495,6 +505,7 @@ slice 1 or the integration (036, 037, 080), 101 to 109 to slice 2, and 110 to 11
 | Order of the switch, and recovery at each stage | | markers | ✔ | |
 | Two separate areas | | ✔ | ✔ | |
 | Keeping blocks this software doesn't know | | ✘ deletes them, with its check on | optional | ✔ |
+| A function that clears the area | | ✔ | | |
 | Reserved space for urgent saves | ✔ | ✔ | ✔ | |
 | Version in each entry, conversion function | one ID for the whole layout | | | |
 | Header twice, ID in `VALID`, the word `DECIDED` | | | | |

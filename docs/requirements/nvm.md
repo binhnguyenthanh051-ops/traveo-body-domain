@@ -1,4 +1,4 @@
-# NVM requirements — `REQ-NVM-001..018`
+# NVM requirements — `REQ-NVM-001..019`
 
 **Status:** accepted by the owner with ADR-0028 (2026-12-28). Scope: **Phase 2, storage.**
 Slice 1 (Fee) is step 1a, slice 2 (NvM) is step 1c (`docs/project/phase-2.md`).
@@ -51,6 +51,7 @@ shall not be called one.
 | REQ-NVM-016 | In read-only mode the flash is never changed | ADR-0028 D6, D11 | ⏳ slice 1 | deferred — integration into both nodes, after slice 1 is scored | structural — the host fake counts every erase and program call |
 | REQ-NVM-017 | Erases run only when the application allows them | ADR-0028 D6 | ⏳ slice 1 | deferred — integration into both nodes, after slice 1 is scored | n/a — host-only in slice 1; at the integration `NVM_JOB` in the first job after the reset (ADR-0028 D7) |
 | REQ-NVM-018 | The bootloader treats shared values as untrusted input | ADR-0028 D11 | ⏳ slice 3 | deferred — slice 3 | n/a — slice 3 |
+| REQ-NVM-019 | A broken area can be cleared, but only on request | ADR-0028 D15 | ⏳ slice 1 | deferred — integration into both nodes, after slice 1 is scored | n/a — host-only in slice 1; at the integration `NVM_JOB` with the kind *clear* (ADR-0028 D7) |
 
 ## Requirements
 
@@ -136,6 +137,10 @@ power loss that left a decision open (ADR-0028 D10).
 ### REQ-NVM-018 — shared values are untrusted
 The bootloader shall treat every value it reads from the application's area as untrusted input. It shall check the range and have a
 safe value of its own. No such value shall influence which software may run.
+
+### REQ-NVM-019 — clearing a broken area
+The NVM shall offer a function that erases its whole area and makes it usable again, also when no active bank is found or the format is
+unknown. It shall never do so by itself. The function shall not touch flash outside the area.
 
 ## Not planned now
 

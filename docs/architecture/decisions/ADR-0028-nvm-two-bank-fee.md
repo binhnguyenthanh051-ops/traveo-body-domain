@@ -136,6 +136,14 @@ beyond a checksum.
 
 **Price:** 8 KB of large sectors stay free on Node A.
 
+### D15. A broken area is cleared only on request
+*ARC-NVM-064, 065.*
+
+**Why:** without it, a node whose area is `BROKEN` could never save again. But clearing gives up all data, also data that a newer software
+could still read, so a person decides it.
+
+**Rejected:** *formatting automatically at the start:* one installation of an older application would silently delete everything.
+
 ## Not in the first CR list
 
 The list of `docs/crs/ADR-0028.toml` is only slice 1 on the PC. Still to come: the integration with D7 and D14 (ARC-NVM-036, 037, 080),

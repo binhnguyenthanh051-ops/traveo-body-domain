@@ -213,3 +213,22 @@ criteria = [
   "When the bank was erased in advance, a later switch makes no erase call.",
   "If that erase reports an error, saves go on with `FEE_OK` until the active bank is full; the next switch tries the erase again, and if it still fails the save ends with `FEE_FAILED` and everything can be read.",
 ]
+
+[[cr]]
+key = "fee-clear"
+title = "Fee: clear a broken area on request"
+type = "new"
+what = """
+`fee_clear`, the only way out of the state `BROKEN` (`docs/architecture/nvm.md`, section 5.3).
+Builds ARC-NVM-064, ARC-NVM-065. Tag the code and the tests with these IDs (`docs/traceability-convention.md`)."""
+decisions = ["D15"]
+requirements = ["REQ-NVM-019", "REQ-NVM-017"]
+level = "host"
+criteria = [
+  "From each of these, `fee_clear` ends with `FEE_OK`, every ID gives `FEE_NO_DATA`, and a save and a read work, also after a reset: a normal area with data, two banks with traces but none active, and a newer format in one bank or in both.",
+  "It is refused in read-only mode, during a job and while the start is running, and then changes nothing.",
+  "While erases are not allowed it ends with `FEE_ERASE_NEEDED`, and the fake counts no erase and no program call.",
+  "Power cut at every step, in every mode of the fake: after the reset, `fee_clear` called again ends with `FEE_OK` and the area works.",
+  "If an erase reports an error, it ends with `FEE_FAILED`.",
+  "No start erases or formats an area that is `BROKEN`, and the fake counts no call outside the area.",
+]
