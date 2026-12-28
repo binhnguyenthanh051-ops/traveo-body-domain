@@ -24,14 +24,20 @@ static uint32_t crc32_step(uint32_t crc, uint8_t byte)
     return c;
 }
 
-uint32_t fee_crc32(const uint8_t *data, uint32_t len)
+/* @impl ARC-NVM-033 : the same CRC in pieces, for data that is read in steps of 32 bytes */
+uint32_t fee_crc32_update(uint32_t state, const uint8_t *data, uint32_t len)
 {
-    uint32_t crc = 0xFFFFFFFFU;
+    uint32_t crc = state;
     uint32_t i;
     for (i = 0U; i < len; i++) {
         crc = crc32_step(crc, data[i]);
     }
-    return crc ^ 0xFFFFFFFFU;
+    return crc;
+}
+
+uint32_t fee_crc32(const uint8_t *data, uint32_t len)
+{
+    return fee_crc32_update(FEE_CRC32_INIT, data, len) ^ FEE_CRC32_INIT;
 }
 
 /* @impl ARC-NVM-031 : the data is padded with zeros to full words */

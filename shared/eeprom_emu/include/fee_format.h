@@ -61,6 +61,11 @@ typedef struct
 /* CRC-32 (IEEE 802.3, as zlib), ARC-NVM-033. Empty input gives 0. */
 uint32_t fee_crc32(const uint8_t *data, uint32_t len);
 
+/* The same CRC in pieces: start with FEE_CRC32_INIT, feed the pieces in order, and xor the last
+ * state with FEE_CRC32_INIT to get the CRC. */
+#define FEE_CRC32_INIT    0xFFFFFFFFU
+uint32_t fee_crc32_update(uint32_t state, const uint8_t *data, uint32_t len);
+
 /* Length rounded up to full words. */
 uint32_t fee_padded_length(uint32_t len);
 
