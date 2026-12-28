@@ -42,6 +42,25 @@ def test_a_design_document_too_large_by_itself_is_cut_at_a_line_and_says_so():
     assert all(l == "+line é" for l in out.split("\n") if l.startswith("+line"))
 
 
+PAGE = "docs/architecture/nvm.md"
+FIGURE = "docs/architecture/img/nvm-layers.svg"
+
+
+def test_figures_never_push_out_the_architecture_page_or_the_requirements():
+    """#81, 2026-12-28: 74 KB of SVG came before the page, and the Challenger never saw the design."""
+    diff = part(FIGURE, 500) + part(PAGE) + part("docs/future-ideas.md", 200) + part("docs/requirements/nvm.md")
+    out = diff_material.select(diff, 3_000)
+    assert part(PAGE) in out and part("docs/requirements/nvm.md") in out
+    assert part(FIGURE, 500) not in out and FIGURE in out          # named as left out
+
+
+def test_the_order_is_design_requirements_documents_code_generated():
+    paths = [FIGURE, "docs/traceability.md", "a.py", "docs/notes.md", "docs/requirements/nvm.md", PAGE]
+    out = diff_material.select("".join(part(p) for p in paths), 100_000)
+    assert sorted(paths, key=out.index) == [PAGE, "docs/requirements/nvm.md", "docs/notes.md", "a.py",
+                                            FIGURE, "docs/traceability.md"]
+
+
 def test_an_empty_diff_says_so():
     assert "empty" in diff_material.select("", 1_000)
 

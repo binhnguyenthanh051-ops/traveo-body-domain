@@ -169,11 +169,12 @@ def test_no_workflow_cuts_a_diff_by_bytes():
         assert "head -c" not in path.read_text(encoding="utf-8"), path.name
 
 
-@pytest.mark.parametrize("name,source", [("challenger.yml", "gh pr diff"),
-                                         ("inspector.yml", "git diff")])
-def test_the_reviewers_get_the_selected_diff(name, source):
+@pytest.mark.parametrize("name,source,limit", [("challenger.yml", "gh pr diff", 90000),
+                                               ("inspector.yml", "git diff", 60000)])
+def test_the_reviewers_get_the_selected_diff(name, source, limit):
+    """Linux allows 128 KB for one environment value, and the prompt is one."""
     text = (WORKFLOWS / name).read_text(encoding="utf-8")
-    line = next(l for l in text.splitlines() if "diff_material.py --limit 60000" in l)
+    line = next(l for l in text.splitlines() if f"diff_material.py --limit {limit}" in l)
     assert source in line
 
 
