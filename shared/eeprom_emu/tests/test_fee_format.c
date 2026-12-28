@@ -335,6 +335,7 @@ void test_build_rejects_bad_length(void)
     TEST_ASSERT_EQUAL_UINT32(1U, build_with(1U, 0x1000U, FEE_KIND_DATA, data));
 }
 
+/* @test ARC-NVM-032 : the place of the data is a multiple of 4 and fits the 16-bit field */
 /* @test ARC-NVM-031 : building fails and writes nothing for a place that is not a multiple of 4 */
 void test_build_rejects_bad_place(void)
 {
