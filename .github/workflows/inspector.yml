@@ -60,7 +60,7 @@ jobs:
             release-assets.githubusercontent.com:443
             pypi.org:443
             files.pythonhosted.org:443
-            azure.archive.ubuntu.com:80
+            archive.ubuntu.com:443
             esm.ubuntu.com:443
             packages.microsoft.com:443
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
@@ -74,6 +74,8 @@ jobs:
           python-version: '3.11'
       - name: Tools for the evidence and the Inspector's allowlist
         run: |
+          # F-030: each cloud GitHub uses has its own regional server; only this one is on our allowlist.
+          echo "https://archive.ubuntu.com/ubuntu/" | sudo tee /etc/apt/apt-mirrors.txt
           sudo apt-get update && sudo apt-get install -y bubblewrap socat
           python -m pip install --require-hashes -r host_tools/requirements.lock
       - name: Drop sudo and container access before any repository or agent code runs
