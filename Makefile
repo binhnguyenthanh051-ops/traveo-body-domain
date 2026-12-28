@@ -163,6 +163,11 @@ FEE_INC          := -Ishared/eeprom_emu/include
 FEE_FORMAT_SRC   := shared/eeprom_emu/src/fee_format.c
 FEE_FORMAT_TEST  := shared/eeprom_emu/tests/test_fee_format.c
 
+# Fee: the interface and the start in read-only mode (ADR-0028 D2, D3, D6, D11), on the work-flash fake.
+FEE_START_INC    := $(FEE_INC) -Ishared/hal/tests -Ishared/hal/include
+FEE_START_SRC    := shared/eeprom_emu/src/fee.c shared/eeprom_emu/src/fee_format.c shared/hal/tests/wflash_fake.c
+FEE_START_TEST   := shared/eeprom_emu/tests/test_fee_start.c
+
 BODYCTL_SRC  := node_a_gateway/app/logic/src/bodyctl.c
 BODYCTL_TEST := node_a_gateway/app/logic/tests/test_bodyctl.c
 
@@ -179,7 +184,7 @@ REPROG_TEST  := node_a_gateway/app/logic/tests/test_reprogram.c
         test_crypto_msg test_ipc_mailbox test_crypto_dispatch test_crypto_keystore \
         test_crypto_verify test_crypto_error test_crypto_mac test_prot_region \
         test_secoc test_secoc_freshness test_secoc_resync test_freshness_store \
-        test_secoc_store test_wflash_fake test_secoc_rx test_log test_fee_format clean lint
+        test_secoc_store test_wflash_fake test_secoc_rx test_log test_fee_format test_fee_start clean lint
 
 test: test_messages test_scheduler test_boot test_boot_secure test_bodyctl test_reprogram \
       test_isotp test_uds_session test_uds_security_access test_uds_download \
@@ -187,7 +192,7 @@ test: test_messages test_scheduler test_boot test_boot_secure test_bodyctl test_
       test_crypto_msg test_ipc_mailbox test_crypto_dispatch test_crypto_keystore \
       test_crypto_verify test_crypto_error test_crypto_mac test_prot_region \
       test_secoc test_secoc_freshness test_secoc_resync test_freshness_store \
-      test_secoc_store test_wflash_fake test_secoc_rx test_log test_fee_format
+      test_secoc_store test_wflash_fake test_secoc_rx test_log test_fee_format test_fee_start
 
 test_messages: $(BUILD)/test_messages
 	@echo "== messages =="
@@ -301,6 +306,10 @@ test_fee_format: $(BUILD)/test_fee_format
 	@echo "== fee_format (bank header + entry words / ADR-0028) =="
 	@$(BUILD)/test_fee_format
 
+test_fee_start: $(BUILD)/test_fee_start
+	@echo "== fee start (interface + read-only start / ADR-0028) =="
+	@$(BUILD)/test_fee_start
+
 test_prot_region: $(BUILD)/test_prot_region
 	@echo "== prot_region (SMPU/PPU geometry / M4 Seam 5) =="
 	@$(BUILD)/test_prot_region
@@ -360,6 +369,9 @@ $(BUILD)/test_log: $(LOG_SRC) $(LOG_TEST) $(UNITY_SRC) | $(BUILD)
 
 $(BUILD)/test_fee_format: $(FEE_FORMAT_SRC) $(FEE_FORMAT_TEST) $(UNITY_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) $(UNITY_INC) $(FEE_INC) $(UNITY_SRC) $(FEE_FORMAT_SRC) $(FEE_FORMAT_TEST) -o $@
+
+$(BUILD)/test_fee_start: $(FEE_START_SRC) $(FEE_START_TEST) $(UNITY_SRC) | $(BUILD)
+	$(CC) $(CFLAGS) $(UNITY_INC) $(FEE_START_INC) $(UNITY_SRC) $(FEE_START_SRC) $(FEE_START_TEST) -o $@
 
 $(BUILD)/test_prot_region: $(PROT_SRC) $(PROT_TEST) $(UNITY_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) $(UNITY_INC) $(PROT_INC) $(UNITY_SRC) $(PROT_SRC) $(PROT_TEST) -o $@
