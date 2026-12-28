@@ -332,8 +332,11 @@ and everything can be read.
 
 - **[ARC-NVM-060]** A bank is active when its header is valid, `ACTIVE` or a *yes* in `DECIDED` is good, and `DECIDED` is
   not *no*. (REQ-NVM-013)
-- **[ARC-NVM-061]** Without an active bank, Fee formats bank 0 only if there is no trace of an `ACTIVE` or a *yes* either.
-  Otherwise the state is `BROKEN` and nothing is erased. (REQ-NVM-004)
+- **[ARC-NVM-061]** Without an active bank, Fee looks at every entry place of both banks. If one of them has good words 0 to
+  3 or a good `VALID`, there may be data: the state is `BROKEN` and nothing is erased. Otherwise there is none, whatever the
+  headers and marks hold. (REQ-NVM-004, REQ-NVM-013)
+- **[ARC-NVM-066]** Without an active bank and without data, Fee formats bank 0 with number 1 in writing mode. If bank 0 is
+  not blank, it is erased first, and the start waits until erases are allowed. (REQ-NVM-013, REQ-NVM-017)
 - **[ARC-NVM-062]** If the header of either bank has a good CRC but another format, the state is `BROKEN`. In this state
   every request except `fee_clear` is refused, and nothing else erases or programs. (REQ-NVM-014)
 - **[ARC-NVM-063]** Bank numbers go from 1 to `0xFFFF_FFFE`. A header with another number is not valid. In the last bank a
@@ -344,6 +347,10 @@ and everything can be read.
 - **[ARC-NVM-065]** Fee never clears an area by itself, whatever it finds. (REQ-NVM-019)
 
 In read-only mode, Fee never formats: a new chip simply has no data.
+
+**Why the entries decide, and not the marks.** A power cut while a new chip is formatted leaves a half-written header or mark. That is not a
+trace of data, and the next start must simply format again. Entries are what data leaves behind, and they stay readable when a header is
+damaged.
 
 **The way out of `BROKEN`.** All data is given up on purpose, so only a person may decide it: the application calls `nvm_clear()`
 from a protected workshop or factory command, never from its normal start. After a power cut during `fee_clear`, the content is
@@ -365,6 +372,7 @@ headers.
 | Power loss before `VALID` | the old value |
 | Power loss after `VALID` | the new value, also if *saved* was never reported |
 | Power loss during a switch | the old bank, complete; the switch starts again |
+| Power loss while a new chip is formatted | no data: it is formatted again |
 | Power loss during an erase | no `READY`: the bank is erased again |
 | One word of a saved value or its entry goes bad | that block is `LOST`, reported. All others are fine |
 | One word of a bank header or of a mark goes bad | nothing lost: they are there twice |

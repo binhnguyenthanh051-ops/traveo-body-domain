@@ -94,12 +94,15 @@ comparison with the last release can show that a frozen block was changed.
 **Rejected:** JSON (no comments, no hex numbers), XML (hard to review), and a struct written by hand (nothing checks it).
 
 ### D10. What a power cut left open is decided once
-*ARC-NVM-060, 061, 070 to 072.*
+*ARC-NVM-060, 061, 066, 070 to 072.*
 
 **Why:** otherwise a half-written mark could make a value appear, vanish and appear again.
 
 **Accepted limit:** two cuts in a row on the last two words of the same record can still change the value once more (3 of 20 340 runs in
 the model). It is never a mix, and *saved* was never reported for the new value.
+
+**Added 2026-12-28 (F-031):** without an active bank, the entries decide whether there is data, not the marks.
+**Rejected:** *any mark that is not blank means data:* one power cut during the first format of a new chip would leave it `BROKEN`.
 
 ### D11. The bootloader only reads, and what it reads is frozen
 *ARC-NVM-021, 110 to 113.*
