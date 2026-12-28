@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-label="A bank switch in four pictures: full, copying, active, erased">
+<title>A bank switch in four pictures: full, copying, active, erased</title>
+<defs><pattern id="old" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#f3f4f6"/><line x1="0" y1="0" x2="0" y2="8" stroke="#d1d5db" stroke-width="3"/></pattern>
+<marker id="ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4b5563"/></marker>
+<marker id="red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ef4444"/></marker>
+<marker id="green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#22c55e"/></marker>
+<marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3b82f6"/></marker>
+</defs><rect width="960" height="520" rx="10" fill="#ffffff"/>
+<text x="30" y="36" font-family="'Segoe UI', Arial, sans-serif" font-size="15.5" fill="#1f2937" text-anchor="start" font-weight="600">1 · Bank A is full</text>
+<text x="30" y="55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#4b5563" text-anchor="start">a save doesn&#x27;t fit</text>
+<text x="70" y="86" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="middle" font-weight="600">Bank A</text>
+<rect x="30" y="96" width="80" height="260" rx="4" fill="#ffffff" stroke="#9ca3af" stroke-width="2.4"/>
+<rect x="36" y="102" width="68" height="30" rx="5" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.4"/>
+<text x="70.0" y="121.375" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#1f2937" text-anchor="middle" font-weight="600">no. 7</text>
+<rect x="36" y="138" width="68" height="26" rx="5" fill="url(#old)" stroke="#9ca3af" stroke-width="1.4"/>
+<text x="70.0" y="155.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">L</text>
+<rect x="36" y="168" width="68" height="26" rx="5" fill="url(#old)" stroke="#9ca3af" stroke-width="1.4"/>
+<text x="70.0" y="185.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">C</text>
+<rect x="36" y="198" width="68" height="26" rx="5" fill="url(#old)" stroke="#9ca3af" stroke-width="1.4"/>
+<text x="70.0" y="215.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">L</text>
+<rect x="36" y="228" width="68" height="26" rx="5" fill="#dcfce7" stroke="#22c55e" stroke-width="1.4"/>
+<text x="70.0" y="245.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">S</text>
+<rect x="36" y="258" width="68" height="26" rx="5" fill="#ede9fe" stroke="#8b5cf6" stroke-width="1.4"/>
+<text x="70.0" y="275.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">?</text>
+<rect x="36" y="288" width="68" height="26" rx="5" fill="#dcfce7" stroke="#22c55e" stroke-width="1.4"/>
+<text x="70.0" y="305.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">C</text>
+<rect x="36" y="318" width="68" height="26" rx="5" fill="#dcfce7" stroke="#22c55e" stroke-width="1.4"/>
+<text x="70.0" y="335.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">L</text>
+<text x="186" y="86" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="middle" font-weight="600">Bank B</text>
+<rect x="146" y="96" width="80" height="260" rx="4" fill="#ffffff" stroke="#9ca3af" stroke-width="1.2" stroke-dasharray="5 4"/>
+<rect x="152" y="102" width="68" height="30" rx="5" fill="#f3f4f6" stroke="#9ca3af" stroke-width="1.4"/>
+<text x="186.0" y="121.2" font-family="'Segoe UI', Arial, sans-serif" font-size="12" fill="#1f2937" text-anchor="middle" font-weight="600">READY</text>
+<text x="260" y="36" font-family="'Segoe UI', Arial, sans-serif" font-size="15.5" fill="#1f2937" text-anchor="start" font-weight="600">2 · Copy</text>
+<text x="260" y="55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#4b5563" text-anchor="start">newest value of every ID</text>
+<text x="300" y="86" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="middle" font-weight="600">Bank A</text>
+<rect x="260" y="96" width="80" height="260" rx="4" fill="#ffffff" stroke="#9ca3af" stroke-width="2.4"/>
+<rect x="266" y="102" width="68" height="30" rx="5" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.4"/>
+<text x="300.0" y="121.375" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#1f2937" text-anchor="middle" font-weight="600">no. 7</text>
+<rect x="266" y="138" width="68" height="26" rx="5" fill="url(#old)" stroke="#9ca3af" stroke-width="1.4"/>
+<text x="300.0" y="155.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">L</text>
+<rect x="266" y="168" width="68" height="26" rx="5" fill="url(#old)" stroke="#9ca3af" stroke-width="1.4"/>
+<text x="300.0" y="185.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">C</text>
+<rect x="266" y="198" width="68" height="26" rx="5" fill="url(#old)" stroke="#9ca3af" stroke-width="1.4"/>
+<text x="300.0" y="215.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">L</text>
+<rect x="266" y="228" width="68" height="26" rx="5" fill="#dcfce7" stroke="#22c55e" stroke-width="1.4"/>
+<text x="300.0" y="245.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">S</text>
+<rect x="266" y="258" width="68" height="26" rx="5" fill="#ede9fe" stroke="#8b5cf6" stroke-width="1.4"/>
+<text x="300.0" y="275.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">?</text>
+<rect x="266" y="288" width="68" height="26" rx="5" fill="#dcfce7" stroke="#22c55e" stroke-width="1.4"/>
+<text x="300.0" y="305.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">C</text>
+<rect x="266" y="318" width="68" height="26" rx="5" fill="#dcfce7" stroke="#22c55e" stroke-width="1.4"/>
+<text x="300.0" y="335.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">L</text>
+<text x="416" y="86" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="middle" font-weight="600">Bank B</text>
+<rect x="376" y="96" width="80" height="260" rx="4" fill="#ffffff" stroke="#9ca3af" stroke-width="1.2" stroke-dasharray="5 4"/>
+<rect x="382" y="102" width="68" height="30" rx="5" fill="#f3f4f6" stroke="#9ca3af" stroke-width="1.4"/>
+<text x="416.0" y="121.375" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#1f2937" text-anchor="middle" font-weight="600">no. 8</text>
+<rect x="382" y="138" width="68" height="26" rx="5" fill="#dcfce7" stroke="#22c55e" stroke-width="1.4"/>
+<text x="416.0" y="155.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">S</text>
+<rect x="382" y="168" width="68" height="26" rx="5" fill="#ede9fe" stroke="#8b5cf6" stroke-width="1.4"/>
+<text x="416.0" y="185.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">?</text>
+<path d="M337,241 C366,241 342,151 379,151" fill="none" stroke="#3b82f6" stroke-width="2" marker-end="url(#blue)"/>
+<path d="M337,271 C366,271 342,181 379,181" fill="none" stroke="#3b82f6" stroke-width="2" marker-end="url(#blue)"/>
+<line x1="243" y1="26" x2="243" y2="356" stroke="#e5e7eb" stroke-width="1.5"/>
+<text x="490" y="36" font-family="'Segoe UI', Arial, sans-serif" font-size="15.5" fill="#1f2937" text-anchor="start" font-weight="600">3 · Bank B takes over</text>
+<text x="490" y="55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#4b5563" text-anchor="start">ACTIVE is written</text>
+<text x="530" y="86" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="middle" font-weight="600">Bank A</text>
+<rect x="490" y="96" width="80" height="260" rx="4" fill="#ffffff" stroke="#9ca3af" stroke-width="1.2" stroke-dasharray="5 4"/>
+<rect x="496" y="102" width="68" height="30" rx="5" fill="#f3f4f6" stroke="#9ca3af" stroke-width="1.4"/>
+<text x="530.0" y="121.375" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#1f2937" text-anchor="middle" font-weight="600">no. 7</text>
+<rect x="496" y="138" width="68" height="26" rx="5" fill="url(#old)" stroke="#9ca3af" stroke-width="1.4"/>
+<text x="530.0" y="155.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">L</text>
+<rect x="496" y="168" width="68" height="26" rx="5" fill="url(#old)" stroke="#9ca3af" stroke-width="1.4"/>
+<text x="530.0" y="185.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">C</text>
+<rect x="496" y="198" width="68" height="26" rx="5" fill="url(#old)" stroke="#9ca3af" stroke-width="1.4"/>
+<text x="530.0" y="215.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">L</text>
+<rect x="496" y="228" width="68" height="26" rx="5" fill="url(#old)" stroke="#9ca3af" stroke-width="1.4"/>
+<text x="530.0" y="245.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">S</text>
+<rect x="496" y="258" width="68" height="26" rx="5" fill="url(#old)" stroke="#9ca3af" stroke-width="1.4"/>
+<text x="530.0" y="275.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">?</text>
+<rect x="496" y="288" width="68" height="26" rx="5" fill="url(#old)" stroke="#9ca3af" stroke-width="1.4"/>
+<text x="530.0" y="305.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">C</text>
+<rect x="496" y="318" width="68" height="26" rx="5" fill="url(#old)" stroke="#9ca3af" stroke-width="1.4"/>
+<text x="530.0" y="335.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">L</text>
+<text x="646" y="86" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="middle" font-weight="600">Bank B</text>
+<rect x="606" y="96" width="80" height="260" rx="4" fill="#ffffff" stroke="#9ca3af" stroke-width="2.4"/>
+<rect x="612" y="102" width="68" height="30" rx="5" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.4"/>
+<text x="646.0" y="121.375" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#1f2937" text-anchor="middle" font-weight="600">no. 8</text>
+<rect x="612" y="138" width="68" height="26" rx="5" fill="#dcfce7" stroke="#22c55e" stroke-width="1.4"/>
+<text x="646.0" y="155.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">S</text>
+<rect x="612" y="168" width="68" height="26" rx="5" fill="#ede9fe" stroke="#8b5cf6" stroke-width="1.4"/>
+<text x="646.0" y="185.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">?</text>
+<rect x="612" y="198" width="68" height="26" rx="5" fill="#dcfce7" stroke="#22c55e" stroke-width="1.4"/>
+<text x="646.0" y="215.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">C</text>
+<rect x="612" y="228" width="68" height="26" rx="5" fill="#dcfce7" stroke="#22c55e" stroke-width="1.4"/>
+<text x="646.0" y="245.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">L</text>
+<rect x="612" y="258" width="68" height="26" rx="5" fill="#dcfce7" stroke="#22c55e" stroke-width="1.4"/>
+<text x="646.0" y="275.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">N</text>
+<line x1="473" y1="26" x2="473" y2="356" stroke="#e5e7eb" stroke-width="1.5"/>
+<text x="720" y="36" font-family="'Segoe UI', Arial, sans-serif" font-size="15.5" fill="#1f2937" text-anchor="start" font-weight="600">4 · Erase bank A</text>
+<text x="720" y="55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#4b5563" text-anchor="start">later, when allowed</text>
+<text x="760" y="86" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="middle" font-weight="600">Bank A</text>
+<rect x="720" y="96" width="80" height="260" rx="4" fill="#ffffff" stroke="#9ca3af" stroke-width="1.2" stroke-dasharray="5 4"/>
+<rect x="726" y="102" width="68" height="30" rx="5" fill="#f3f4f6" stroke="#9ca3af" stroke-width="1.4"/>
+<text x="760.0" y="121.2" font-family="'Segoe UI', Arial, sans-serif" font-size="12" fill="#1f2937" text-anchor="middle" font-weight="600">READY</text>
+<text x="876" y="86" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="middle" font-weight="600">Bank B</text>
+<rect x="836" y="96" width="80" height="260" rx="4" fill="#ffffff" stroke="#9ca3af" stroke-width="2.4"/>
+<rect x="842" y="102" width="68" height="30" rx="5" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.4"/>
+<text x="876.0" y="121.375" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#1f2937" text-anchor="middle" font-weight="600">no. 8</text>
+<rect x="842" y="138" width="68" height="26" rx="5" fill="#dcfce7" stroke="#22c55e" stroke-width="1.4"/>
+<text x="876.0" y="155.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">S</text>
+<rect x="842" y="168" width="68" height="26" rx="5" fill="#ede9fe" stroke="#8b5cf6" stroke-width="1.4"/>
+<text x="876.0" y="185.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">?</text>
+<rect x="842" y="198" width="68" height="26" rx="5" fill="#dcfce7" stroke="#22c55e" stroke-width="1.4"/>
+<text x="876.0" y="215.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">C</text>
+<rect x="842" y="228" width="68" height="26" rx="5" fill="#dcfce7" stroke="#22c55e" stroke-width="1.4"/>
+<text x="876.0" y="245.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">L</text>
+<rect x="842" y="258" width="68" height="26" rx="5" fill="#dcfce7" stroke="#22c55e" stroke-width="1.4"/>
+<text x="876.0" y="275.55" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">N</text>
+<line x1="703" y1="26" x2="703" y2="356" stroke="#e5e7eb" stroke-width="1.5"/>
+<text x="30" y="388" font-family="'Segoe UI', Arial, sans-serif" font-size="14" fill="#ef4444" text-anchor="start" font-weight="600">Power cut in this phase: the next start uses</text>
+<rect x="30" y="398" width="426" height="42" rx="5" fill="#dcfce7" stroke="#22c55e" stroke-width="1.4"/>
+<text x="243.0" y="423.9" font-family="'Segoe UI', Arial, sans-serif" font-size="14" fill="#1f2937" text-anchor="middle" font-weight="600">Bank A, complete. The switch starts again</text>
+<rect x="490" y="398" width="426" height="42" rx="5" fill="#dcfce7" stroke="#22c55e" stroke-width="1.4"/>
+<text x="703.0" y="423.9" font-family="'Segoe UI', Arial, sans-serif" font-size="14" fill="#1f2937" text-anchor="middle" font-weight="600">Bank B, complete</text>
+<rect x="30" y="466" width="20" height="15" rx="2" fill="#dcfce7" stroke="#22c55e" stroke-width="1.4"/>
+<text x="58" y="478" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="start">current value</text>
+<rect x="173" y="466" width="20" height="15" rx="2" fill="url(#old)" stroke="#9ca3af" stroke-width="1.4"/>
+<text x="201" y="478" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="start">outdated</text>
+<rect x="281" y="466" width="20" height="15" rx="2" fill="#ede9fe" stroke="#8b5cf6" stroke-width="1.4"/>
+<text x="309" y="478" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="start">ID this software doesn&#x27;t know</text>
+<rect x="536" y="466" width="20" height="15" rx="2" fill="#ffffff" stroke="#9ca3af" stroke-width="2.4"/>
+<text x="564" y="478" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="start">active bank</text>
+<text x="30" y="505" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#4b5563" text-anchor="start">S = SHARED,  C = COMFORT,  L = LIGHT,  N = the save that didn&#x27;t fit</text>
+</svg>

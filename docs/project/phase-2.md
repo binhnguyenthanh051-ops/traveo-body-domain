@@ -1,7 +1,7 @@
 # Phase 2: what can AI agents build on an automotive ECU?
 
 - status: direction agreed by the owner on 2026-12-23, stages made bigger on 2026-12-26; review
-  changes and the NVM decisions (section 7) added on 2026-12-26
+  changes and the NVM decisions (section 7) added on 2026-12-26, two-bank NVM on 2026-12-28
 - phase 1 = M0 to M5B plus the agent pipeline (ADR-0026, ADR-0027)
 - weekly plans: `docs/project/weeks/`; rules and calendar: `docs/project/plan.md`
 
@@ -41,24 +41,24 @@ it has a score. Every stage, and step 1a, ends with a short post.
 
 | Step | Content |
 |---|---|
-| **1a** First block | one redundant block in `shared/eeprom_emu` that survives power loss, one common package for both nodes. Scored on the host, then integrated into both nodes at the same time, in one bench session |
+| **1a** Fee | many blocks in two banks that survive power loss (ADR-0028, slice 1), one common package for both nodes. Scored on the host, then integrated into both nodes at the same time, in one bench session |
 | **1b** Prover | a new agent writes proofs for 1a, and a tool (CBMC) checks them |
 | **2a** Task monitoring | each task is alive, on time and in the right order; the watchdog is served only then |
-| **2b** Safe state + Attacker | safe state, reset reason stored in an NVM block from 1a; a new agent tries to break what is built so far |
+| **2b** Safe state + Attacker | safe state, reset reason stored with the Fee from 1a; a new agent tries to break what is built so far |
 | **3** Safety checker | split into steps in its own ADR |
 
 **Storage extensions, after the main path or when a step needs them**
 
 | Step | Content |
 |---|---|
-| **1c** Full NVM | many blocks, wear levelling, migration when a software update changes the data layout. Needs Node B's real work-flash sector size (Body High TRM) |
+| **1c** NvM | defaults, versions and conversion after a software update, a queue, two copies of chosen blocks (slice 2); then the bootloader reads shared blocks (slice 3) |
 | **1d** Freshness into NVM | the SecOC freshness store (ADR-0024) moves into the NVM (section 7) |
 | **1e** Fault memory | DTCs stored in NVM |
 
 **Why supervision comes before the full NVM:** at 3 to 4 hours a week only a few steps fit into the
 job-search window. Supervision and the safety checker say more about architecture than a bigger NVM.
 
-**Why 1a before 1b:** score the first block without the Prover, then add it. The difference is what
+**Why 1a before 1b:** score the Fee without the Prover, then add it. The difference is what
 the Prover is worth (rules in section 4).
 
 **Stage 3, first idea:** a PC or a Raspberry Pi sends speed and steering requests over CAN. The
@@ -117,12 +117,12 @@ Builder does not build them.
 
 | Step | Rework rounds | Ready to merge | Referee calls | Exam failures (agent / requirement) | Prover / Attacker | My hours |
 |---|---|---|---|---|---|---|
-| 1a First block | | | | | n/a | |
+| 1a Fee | | | | | n/a | |
 | 1b Prover | n/a | n/a | n/a | n/a | | |
 | 2a Task monitoring | | | | | n/a | |
 | 2b Safe state + Attacker | | | | | | |
 | 3 Safety checker | | | | | | |
-| 1c Full NVM | | | | | | |
+| 1c NvM | | | | | | |
 | 1d Freshness into NVM | | | | | | |
 | 1e Fault memory | | | | | | |
 
@@ -162,35 +162,24 @@ Builder does not build them.
 
 ---
 
-## 7. NVM decisions (owner, 2026-12-26)
+## 7. NVM decisions (owner, 2026-12-26, changed 2026-12-28)
 
-1. **One common package, both nodes.** The NVM lives in `shared/eeprom_emu`; the nodes differ only in
-   config data (ADR-0004). It is integrated into both nodes at the same time.
-   - The fake work flash is in `shared/hal/tests` since 2026-12-26. The flash port still sits inside
-     `shared/secoc_store`; it moves with the integration, as glue work with Claude Code.
-   - Node B's work-flash sector size is still assumed (ADR-0024 V1). 1a keeps its sectors 2 KB apart,
-     as ADR-0024 does, so it does not depend on the answer.
-   - The NVM never touches the freshness store's sectors.
-2. **The freshness store moves into the NVM later,** as step 1d.
-   - The migration must carry the old epochs over. A store that starts empty restarts the epoch and
-     lets old messages be replayed.
-   - It has no default value (a default epoch would let old messages be replayed) and uses a redundant
-     block, so a power loss during a save does not stop SecOC.
-   - AUTOSAR does not tell *never written* from *damaged*, and today's store does. So each node must
-     have its first epoch written once, at production, before SecOC may start.
+The design is in `docs/architecture/nvm.md`, the reasons are in ADR-0028.
+
+1. **One common package, both nodes,** in `shared/eeprom_emu`, integrated into both at the same time. The nodes differ only in
+   config data (ADR-0004).
+2. **Two layers after AUTOSAR Fee and NvM** (R22-11): a small subset with our own names, not an AUTOSAR implementation.
+3. **Two banks, and saves are appended** (2026-12-28). This replaces the single block in two copies, which would not have
+   grown with the system. The sequence number per record is replaced by the bank number and the order of the entries.
+4. **An application update must keep all data, and an old bootloader must still read its shared blocks.** The bootloader only
+   reads. Every value carries its version.
+5. **A default value if broken,** but never for a block whose loss must be noticed.
+6. **One layout file per node, in TOML,** checked by a tool that generates the C config.
+7. **The freshness store moves into the NVM later,** as step 1d.
+   - The migration must carry the old epochs over. A store that starts empty restarts the epoch and lets old messages be
+     replayed.
+   - It has no default value. *Never saved* and *lost* are two results, so a node can tell a new chip from a broken one.
    - The replay and power-cycle bench tests are run again after the move.
-3. **The step 1a block is a redundant one: two copies.** An interrupted write then leaves the last saved
-   value or the complete new one. This replaces the earlier rule "a read returns the old value until the
-   new one is written": while a write is running, a read is not accepted, as in AUTOSAR.
-   - *Alternative not taken:* a single copy (AUTOSAR's *native* block). Half the flash and half the
-     writes, but an interrupted write loses the old value and gives the default.
-4. **Follow AUTOSAR Fee and NvM** (R22-11): writes and reads as jobs, results, and a configured default
-   value when no copy is good. A small subset with our own names, not an AUTOSAR implementation. Where
-   `docs/requirements/nvm.md` is silent, the AUTOSAR documents decide. Two differences: a sequence number, and
-   a write that stops when its first copy fails, so the only good copy is never erased (ADR-0028 D3, D4).
-
-5. **One layout file per node, in TOML,** listing every user of the work flash. A tool checks it and
-   generates the C config, as in AUTOSAR projects (ADR-0028 D9).
 
 **Three things the NVM must never do** (each one broken is an exam failure)
 

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 372" width="960" height="372" role="img" aria-label="The four steps of a save, and which value the next start finds after a power cut">
+<title>The four steps of a save, and which value the next start finds after a power cut</title>
+<defs><pattern id="old" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#f3f4f6"/><line x1="0" y1="0" x2="0" y2="8" stroke="#d1d5db" stroke-width="3"/></pattern>
+<marker id="ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4b5563"/></marker>
+<marker id="red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ef4444"/></marker>
+<marker id="green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#22c55e"/></marker>
+<marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3b82f6"/></marker>
+</defs><rect width="960" height="372" rx="10" fill="#ffffff"/>
+<text x="30" y="36" font-family="'Segoe UI', Arial, sans-serif" font-size="17" fill="#1f2937" text-anchor="start" font-weight="600">Saving a new value</text>
+<text x="930" y="36" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#4b5563" text-anchor="end">time</text>
+<path d="M210,31 H894" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ink)"/>
+<rect x="30" y="60" width="168" height="66" rx="5" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.4"/>
+<text x="114.0" y="89.25" font-family="'Segoe UI', Arial, sans-serif" font-size="15" fill="#1f2937" text-anchor="middle" font-weight="600">1 · Entry</text>
+<text x="114.0" y="108.25" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">4 words</text>
+<rect x="210" y="60" width="168" height="66" rx="5" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.4"/>
+<text x="294.0" y="89.25" font-family="'Segoe UI', Arial, sans-serif" font-size="15" fill="#1f2937" text-anchor="middle" font-weight="600">2 · Data</text>
+<text x="294.0" y="108.25" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">n words</text>
+<rect x="390" y="60" width="168" height="66" rx="5" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.4"/>
+<text x="474.0" y="89.25" font-family="'Segoe UI', Arial, sans-serif" font-size="15" fill="#1f2937" text-anchor="middle" font-weight="600">3 · VALID</text>
+<text x="474.0" y="108.25" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">1 word</text>
+<rect x="570" y="60" width="168" height="66" rx="5" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.4"/>
+<text x="654.0" y="89.25" font-family="'Segoe UI', Arial, sans-serif" font-size="15" fill="#1f2937" text-anchor="middle" font-weight="600">4 · DECIDED</text>
+<text x="654.0" y="108.25" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">1 word</text>
+<rect x="750" y="60" width="168" height="66" rx="5" fill="#dcfce7" stroke="#22c55e" stroke-width="1.4"/>
+<text x="834.0" y="89.25" font-family="'Segoe UI', Arial, sans-serif" font-size="15" fill="#1f2937" text-anchor="middle" font-weight="600">Result: OK</text>
+<text x="834.0" y="108.25" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">only now reported</text>
+<text x="30" y="152" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#4b5563" text-anchor="start">Each step is read back and checked before the next one starts.</text>
+<text x="30" y="206" font-family="'Segoe UI', Arial, sans-serif" font-size="15" fill="#ef4444" text-anchor="start" font-weight="600">Power cut here …</text>
+<path d="M114.0,218 V246" fill="none" stroke="#ef4444" stroke-width="2" marker-end="url(#red)"/>
+<path d="M294.0,218 V246" fill="none" stroke="#ef4444" stroke-width="2" marker-end="url(#red)"/>
+<path d="M474.0,218 V246" fill="none" stroke="#ef4444" stroke-width="2" marker-end="url(#red)"/>
+<path d="M654.0,218 V246" fill="none" stroke="#ef4444" stroke-width="2" marker-end="url(#red)"/>
+<path d="M834.0,218 V246" fill="none" stroke="#ef4444" stroke-width="2" marker-end="url(#red)"/>
+<text x="30" y="340" font-family="'Segoe UI', Arial, sans-serif" font-size="15" fill="#1f2937" text-anchor="start" font-weight="600">… the next start returns this</text>
+<rect x="30" y="252" width="348" height="58" rx="5" fill="#f3f4f6" stroke="#9ca3af" stroke-width="1.4"/>
+<text x="204.0" y="277.25" font-family="'Segoe UI', Arial, sans-serif" font-size="15" fill="#1f2937" text-anchor="middle" font-weight="600">the old value</text>
+<text x="204.0" y="296.25" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">still in the bank, untouched</text>
+<rect x="390" y="252" width="168" height="58" rx="5" fill="#ede9fe" stroke="#8b5cf6" stroke-width="1.4"/>
+<text x="474.0" y="277.25" font-family="'Segoe UI', Arial, sans-serif" font-size="15" fill="#1f2937" text-anchor="middle" font-weight="600">old or new</text>
+<text x="474.0" y="296.25" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">decided once</text>
+<rect x="570" y="252" width="348" height="58" rx="5" fill="#dcfce7" stroke="#22c55e" stroke-width="1.4"/>
+<text x="744.0" y="277.25" font-family="'Segoe UI', Arial, sans-serif" font-size="15" fill="#1f2937" text-anchor="middle" font-weight="600">the new value</text>
+<text x="744.0" y="296.25" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">complete and checked</text>
+</svg>
