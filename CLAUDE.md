@@ -56,6 +56,9 @@ Toolchain: Infineon ModusToolbox for firmware. GCC for host-side tests.
 3. Target-only code (context-switch assembly, flash drivers, key storage) lives in the
    node apps or behind a HAL interface with a host "fake" implementation for tests.
 4. Every non-trivial design choice gets a short ADR in `docs/architecture/decisions`.
+   A new module gets its architecture page **first** (parts, interfaces, figures, failures, updates, sources):
+   `docs/rules/ArchitectureDocs.md`; `docs/architecture/nvm.md` is the example. Its binding sentences have an
+   `ARC-*` ID, and code and tests are tagged with it.
 5. Target/production C is written to **MISRA C:2012** (see `docs/coding-standard.md`).
    When generating C, apply MISRA: fixed-width types only, no implicit conversions, no
    `<stdio.h>` in production code, explicit braces, no hidden side effects. If a clean
