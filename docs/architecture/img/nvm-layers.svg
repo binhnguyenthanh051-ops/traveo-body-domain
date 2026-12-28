@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 566" width="960" height="566" role="img" aria-label="The NVM layers: application and bootloader on top, then NvM, Fee, the flash port and the work flash">
+<title>The NVM layers: application and bootloader on top, then NvM, Fee, the flash port and the work flash</title>
+<defs><pattern id="old" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#f3f4f6"/><line x1="0" y1="0" x2="0" y2="8" stroke="#d1d5db" stroke-width="3"/></pattern>
+<marker id="ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4b5563"/></marker>
+<marker id="red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ef4444"/></marker>
+<marker id="green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#22c55e"/></marker>
+<marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3b82f6"/></marker>
+</defs><rect width="960" height="566" rx="10" fill="#ffffff"/>
+<rect x="30" y="24" width="510" height="56" rx="8" fill="#ffffff" stroke="#9ca3af" stroke-width="1.4"/>
+<text x="285.0" y="48.6" font-family="'Segoe UI', Arial, sans-serif" font-size="16" fill="#1f2937" text-anchor="middle" font-weight="600">Application</text>
+<text x="285.0" y="67.6" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">lights, comfort, diagnostics …</text>
+<rect x="560" y="24" width="230" height="56" rx="8" fill="#ffffff" stroke="#9ca3af" stroke-width="1.4"/>
+<text x="675.0" y="48.6" font-family="'Segoe UI', Arial, sans-serif" font-size="16" fill="#1f2937" text-anchor="middle" font-weight="600">Bootloader</text>
+<text x="675.0" y="67.6" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">stays old for years</text>
+<rect x="30" y="88" width="510" height="26" rx="4" fill="#1f2937" stroke="#1f2937" stroke-width="1.4"/>
+<text x="44" y="106" font-family="Consolas, 'Courier New', monospace" font-size="13.5" fill="#ffffff" text-anchor="start" font-weight="600">nvm.h</text>
+<text x="526" y="106" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#d1d5db" text-anchor="end">read · write · result</text>
+<rect x="30" y="122" width="510" height="84" rx="8" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.4"/>
+<text x="48" y="161.0" font-family="'Segoe UI', Arial, sans-serif" font-size="17" fill="#1f2937" text-anchor="start" font-weight="600">NvM</text>
+<text x="48" y="181.0" font-family="Consolas, 'Courier New', monospace" font-size="12.5" fill="#4b5563" text-anchor="start">nvm.c</text>
+<rect x="172.0" y="134" width="111.33333333333333" height="60" rx="5" fill="#ffffff" stroke="#3b82f6" stroke-width="1"/>
+<text x="227.66666666666666" y="159.725" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="middle" font-weight="600">Defaults</text>
+<text x="227.66666666666666" y="178.725" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">if data is lost</text>
+<rect x="293.3333333333333" y="134" width="111.33333333333333" height="60" rx="5" fill="#ffffff" stroke="#3b82f6" stroke-width="1"/>
+<text x="349.0" y="159.725" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="middle" font-weight="600">Versions</text>
+<text x="349.0" y="178.725" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">convert</text>
+<rect x="414.66666666666663" y="134" width="111.33333333333333" height="60" rx="5" fill="#ffffff" stroke="#3b82f6" stroke-width="1"/>
+<text x="470.3333333333333" y="159.725" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="middle" font-weight="600">Queue</text>
+<text x="470.3333333333333" y="178.725" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">many users</text>
+<path d="M675.0,82 V212" fill="none" stroke="#4b5563" stroke-width="1.6" marker-end="url(#ink)"/>
+<rect x="608" y="128" width="134" height="48" rx="5" fill="#ffffff" stroke="#ffffff" stroke-width="1.4"/>
+<text x="675.0" y="148" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#4b5563" text-anchor="middle">skips NvM:</text>
+<text x="675.0" y="166" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="600">reads only</text>
+<rect x="30" y="214" width="510" height="26" rx="4" fill="#1f2937" stroke="#1f2937" stroke-width="1.4"/>
+<text x="44" y="232" font-family="Consolas, 'Courier New', monospace" font-size="13.5" fill="#ffffff" text-anchor="start" font-weight="600">fee.h</text>
+<text x="526" y="232" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#d1d5db" text-anchor="end">read · write by block ID</text>
+<rect x="560" y="214" width="230" height="26" rx="4" fill="#1f2937" stroke="#1f2937" stroke-width="1.4"/>
+<text x="574" y="232" font-family="Consolas, 'Courier New', monospace" font-size="13.5" fill="#ffffff" text-anchor="start" font-weight="600">fee.h</text>
+<text x="776" y="232" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#d1d5db" text-anchor="end">read-only mode</text>
+<rect x="30" y="248" width="760" height="84" rx="8" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.4"/>
+<text x="48" y="287.0" font-family="'Segoe UI', Arial, sans-serif" font-size="17" fill="#1f2937" text-anchor="start" font-weight="600">Fee</text>
+<text x="48" y="307.0" font-family="Consolas, 'Courier New', monospace" font-size="12.5" fill="#4b5563" text-anchor="start">fee.c</text>
+<rect x="172.0" y="260" width="143.5" height="60" rx="5" fill="#ffffff" stroke="#3b82f6" stroke-width="1"/>
+<text x="243.75" y="285.725" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="middle" font-weight="600">Append</text>
+<text x="243.75" y="304.725" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">a save</text>
+<rect x="325.5" y="260" width="143.5" height="60" rx="5" fill="#ffffff" stroke="#3b82f6" stroke-width="1"/>
+<text x="397.25" y="285.725" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="middle" font-weight="600">Switch</text>
+<text x="397.25" y="304.725" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">bank full</text>
+<rect x="479.0" y="260" width="143.5" height="60" rx="5" fill="#ffffff" stroke="#3b82f6" stroke-width="1"/>
+<text x="550.75" y="285.725" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="middle" font-weight="600">Recover</text>
+<text x="550.75" y="304.725" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">after a cut</text>
+<rect x="632.5" y="260" width="143.5" height="60" rx="5" fill="#ffffff" stroke="#3b82f6" stroke-width="1"/>
+<text x="704.25" y="285.725" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="middle" font-weight="600">Format</text>
+<text x="704.25" y="304.725" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">fee_format.c</text>
+<rect x="30" y="340" width="760" height="26" rx="4" fill="#1f2937" stroke="#1f2937" stroke-width="1.4"/>
+<text x="44" y="358" font-family="Consolas, 'Courier New', monospace" font-size="13.5" fill="#ffffff" text-anchor="start" font-weight="600">hal_flash_if_t</text>
+<text x="776" y="358" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#d1d5db" text-anchor="end">erase · program · blank check · checked read</text>
+<rect x="30" y="374" width="760" height="76" rx="8" fill="#fff7ed" stroke="#f59e0b" stroke-width="1.4"/>
+<text x="48" y="409.0" font-family="'Segoe UI', Arial, sans-serif" font-size="17" fill="#1f2937" text-anchor="start" font-weight="600">Flash port</text>
+<text x="48" y="429.0" font-family="Consolas, 'Courier New', monospace" font-size="12.5" fill="#4b5563" text-anchor="start">wflash_port.c</text>
+<rect x="172.0" y="386" width="297.0" height="52" rx="5" fill="#ffffff" stroke="#f59e0b" stroke-width="1"/>
+<text x="320.5" y="407.725" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="middle" font-weight="600">ROM calls</text>
+<text x="320.5" y="426.725" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">run by the CM0+</text>
+<rect x="479.0" y="386" width="297.0" height="52" rx="5" fill="#ffffff" stroke="#f59e0b" stroke-width="1"/>
+<text x="627.5" y="407.725" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="middle" font-weight="600">DMA read</text>
+<text x="627.5" y="426.725" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">cannot fault the CPU</text>
+<rect x="30" y="462" width="760" height="80" rx="8" fill="#fff7ed" stroke="#f59e0b" stroke-width="1.4"/>
+<text x="48" y="499.0" font-family="'Segoe UI', Arial, sans-serif" font-size="17" fill="#1f2937" text-anchor="start" font-weight="600">Work flash</text>
+<text x="48" y="519.0" font-family="Consolas, 'Courier New', monospace" font-size="12.5" fill="#4b5563" text-anchor="start">0x1400_0000</text>
+<rect x="172.0" y="474" width="143.5" height="56" rx="5" fill="#ffffff" stroke="#f59e0b" stroke-width="1"/>
+<text x="243.75" y="497.725" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="middle" font-weight="600">Application</text>
+<text x="243.75" y="516.725" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">bank A, bank B</text>
+<rect x="325.5" y="474" width="143.5" height="56" rx="5" fill="#ffffff" stroke="#f59e0b" stroke-width="1"/>
+<text x="397.25" y="497.725" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="middle" font-weight="600">Bootloader</text>
+<text x="397.25" y="516.725" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">reserved</text>
+<rect x="479.0" y="474" width="143.5" height="56" rx="5" fill="#ffffff" stroke="#f59e0b" stroke-width="1"/>
+<text x="550.75" y="497.725" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="middle" font-weight="600">CM0+ image</text>
+<text x="550.75" y="516.725" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">reserved</text>
+<rect x="632.5" y="474" width="143.5" height="56" rx="5" fill="#ffffff" stroke="#f59e0b" stroke-width="1"/>
+<text x="704.25" y="497.725" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="middle" font-weight="600">SecOC store</text>
+<text x="704.25" y="516.725" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" fill="#4b5563" text-anchor="middle">until slice 4</text>
+<path d="M804,90 h10 V362 h-10" fill="none" stroke="#3b82f6" stroke-width="2"/>
+<text x="826" y="204.0" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="start" font-weight="600">Same code</text>
+<text x="826" y="222.0" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="start">on both nodes,</text>
+<text x="826" y="240.0" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="start">tested on</text>
+<text x="826" y="258.0" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="start">the PC</text>
+<path d="M804,376 h10 V542 h-10" fill="none" stroke="#f59e0b" stroke-width="2"/>
+<text x="826" y="446.0" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="start" font-weight="600">Chip</text>
+<text x="826" y="464.0" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="start">one driver,</text>
+<text x="826" y="482.0" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#1f2937" text-anchor="start">set up per node</text>
+</svg>
