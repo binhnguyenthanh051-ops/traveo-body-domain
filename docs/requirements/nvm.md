@@ -1,4 +1,4 @@
-# NVM requirements — `REQ-NVM-001..017`
+# NVM requirements — `REQ-NVM-001..018`
 
 **Status:** accepted by the owner with ADR-0028 (2026-12-28). Scope: **Phase 2, storage.**
 Slice 1 (Fee) is step 1a, slice 2 (NvM) is step 1c (`docs/project/phase-2.md`).
@@ -50,6 +50,7 @@ shall not be called one.
 | REQ-NVM-015 | Data of another version is recognised, and converted if possible | ADR-0028 D12 | ⏳ slice 2 | deferred — slice 2 | n/a — slice 2 |
 | REQ-NVM-016 | In read-only mode the flash is never changed | ADR-0028 D6, D11 | ⏳ slice 1 | deferred — integration into both nodes, after slice 1 is scored | structural — the host fake counts every erase and program call |
 | REQ-NVM-017 | Erases run only when the application allows them | ADR-0028 D6 | ⏳ slice 1 | deferred — integration into both nodes, after slice 1 is scored | n/a — host-only in slice 1; at the integration `NVM_JOB` in the first job after the reset (ADR-0028 D7) |
+| REQ-NVM-018 | The bootloader treats shared values as untrusted input | ADR-0028 D11 | ⏳ slice 3 | deferred — slice 3 | n/a — slice 3 |
 
 ## Requirements
 
@@ -128,8 +129,13 @@ In read-only mode the NVM shall never erase or program, whatever it finds. It sh
 when the last bank switch or save was interrupted.
 
 ### REQ-NVM-017 — erases only when allowed
-The NVM shall not start an erase while the application does not allow it. A save that needs one shall stay *pending* until
-then. Reads shall not depend on it, except in the first start after a power loss that left a decision open (ADR-0028 D10).
+The NVM shall not start an erase while the application does not allow it. A save that needs one then shall end with a result that says
+so, and the last saved value shall stay the answer. Reads shall not depend on the permission, except in the first start after a
+power loss that left a decision open (ADR-0028 D10).
+
+### REQ-NVM-018 — shared values are untrusted
+The bootloader shall treat every value it reads from the application's area as untrusted input. It shall check the range and have a
+safe value of its own. No such value shall influence which software may run.
 
 ## Not planned now
 
