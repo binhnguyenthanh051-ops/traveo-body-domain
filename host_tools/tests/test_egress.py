@@ -108,7 +108,7 @@ def test_every_agent_job_turns_off_nonessential_traffic_and_scrubs_subprocesses(
 # With sudo or Docker, code run in the job (a test the Builder writes, then runs with
 # `make test`) could flush harden-runner's firewall rules, so the block would hold only on paper.
 
-NEEDS_SUDO = {"builder.yml build"}   # apt-get install cppcheck; drops sudo itself afterwards
+NEEDS_SUDO = {"builder.yml build", "inspector.yml review"}   # apt-get; they drop sudo themselves afterwards
 
 
 @pytest.mark.parametrize("key", sorted(set(runner_jobs()) - NEEDS_SUDO))
@@ -117,18 +117,42 @@ def test_every_other_job_disables_sudo_and_containers(key):
     assert re.search(r"disable-sudo-and-containers: ['\"]?true", first), key
 
 
-def test_the_builder_drops_sudo_and_docker_right_after_its_tools():
-    names = [re.match(r"(?:name: )?(.*)", s).group(1).splitlines()[0] for s in
-             steps(runner_jobs()["builder.yml build"])]
+@pytest.mark.parametrize("key", sorted(NEEDS_SUDO))
+def test_sudo_and_docker_are_dropped_right_after_the_tools(key):
+    s = steps(runner_jobs()[key])
+    names = [re.match(r"(?:name: )?(.*)", step).group(1).splitlines()[0] for step in s]
     tools = next(i for i, n in enumerate(names) if n.startswith("Tools"))
-    drop = steps(runner_jobs()["builder.yml build"])[tools + 1]
+    drop = s[tools + 1]
     assert "sudo truncate -s 0 /etc/sudoers.d/runner" in drop
     assert "/var/run/docker.sock" in drop and "/run/containerd/containerd.sock" in drop
     # and it proves it: the step fails if sudo or Docker still work afterwards
     assert "sudo -n true" in drop and "docker info" in drop
 
 
-def test_no_step_after_the_drop_uses_sudo():
-    s = steps(runner_jobs()["builder.yml build"])
+@pytest.mark.parametrize("key", sorted(NEEDS_SUDO))
+def test_no_step_after_the_drop_uses_sudo(key):
+    s = steps(runner_jobs()[key])
     drop = next(i for i, step in enumerate(s) if "/etc/sudoers.d/runner" in step)
     assert not any(re.search(r"\bsudo\b(?! -n true)", step) for step in s[drop + 1:])
+
+
+# --- the sandbox of the agents' commands (F-028) --------------------------------------------
+# Claude Code runs an agent's commands in a sandbox and refuses them when it can't start.
+
+def runs_commands(job_text):
+    allowed = re.search(r'--allowedTools "([^"]*)"', job_text)
+    return bool(allowed and "Bash(" in allowed.group(1))
+
+
+def test_the_agents_that_run_commands_are_the_ones_with_sandbox_tools():
+    assert {k for k, t in runner_jobs().items() if runs_commands(t)} == NEEDS_SUDO
+
+
+@pytest.mark.parametrize("key", sorted(NEEDS_SUDO))
+def test_the_sandbox_is_installed_and_tried_before_the_agent(key):
+    s = steps(runner_jobs()[key])
+    install = next(i for i, step in enumerate(s) if re.search(r"apt-get install .*\bbubblewrap\b.*\bsocat\b", step))
+    drop = next(i for i, step in enumerate(s) if "/etc/sudoers.d/runner" in step)
+    tried = next(i for i, step in enumerate(s) if "bwrap --ro-bind" in step and "command -v socat" in step)
+    agent = next(i for i, step in enumerate(s) if "anthropics/claude-code-action@" in step)
+    assert install < drop < tried < agent
