@@ -2,7 +2,7 @@
 # The owner's merge of this file approves every CR in it and starts the Builder (ADR-0026 D12).
 # Format and checks: host_tools/cr_list.py.
 #
-# Before the merge: the hidden exam's hash below.
+# No hidden exam for this step (owner, 2026-12-28, phase-2.md section 3).
 #
 # "Every mode of the fake" means the five modes of a half-written word in shared/hal/tests/wflash_fake.h: ECC error, wrong
 # bits, blank, complete, and unstable (another one of the four at each start), the last with at least 20 seeds.
@@ -12,7 +12,7 @@
 
 adr = "ADR-0028"
 milestone = "Phase 2 step 1a"
-exam_sha256 = "todo"        # the owner writes the hidden exam first; CI is red until its hash is here
+exam_sha256 = "none: owner decision 2026-12-28, the design follows known references (AUTOSAR, NXP, Infineon, TI)"
 
 [[cr]]
 key = "fee-format"
