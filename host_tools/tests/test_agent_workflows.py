@@ -178,6 +178,16 @@ def test_the_reviewers_get_the_selected_diff(name, source, limit):
     assert source in line
 
 
+# F-029: the Builder didn't know its commands, tried others and reported that nothing works.
+@pytest.mark.parametrize("name", ["builder", "inspector"])
+def test_an_agent_is_told_every_command_it_may_run(name):
+    workflow = (WORKFLOWS / f"{name}.yml").read_text(encoding="utf-8")
+    allowed = re.search(r'--allowedTools "([^"]*)"', workflow).group(1)
+    told = (WORKFLOWS.parents[1] / ".claude" / "agents" / f"{name}.md").read_text(encoding="utf-8")
+    commands = [c.removesuffix(":*") for c in re.findall(r"Bash\(([^)]*)\)", allowed)]
+    assert commands and [c for c in commands if f"`{c}" not in told] == []
+
+
 # --- ADR-0026 D13: no waiting -------------------------------------------------------------
 
 def test_only_one_job_picks_a_cr_and_it_runs_alone():
