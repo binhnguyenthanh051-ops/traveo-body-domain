@@ -10,7 +10,7 @@
     "release-assets.githubusercontent.com:443": "claude-code-action downloads bun from its GitHub release",
     "pypi.org:443": "pip install -r host_tools/requirements.txt pytest (index)",
     "files.pythonhosted.org:443": "pip install -r host_tools/requirements.txt pytest (packages)",
-    "azure.archive.ubuntu.com:80": "apt-get install cppcheck, bubblewrap and socat (Ubuntu mirror of the Actions runner, plain HTTP, signed packages)",
+    "archive.ubuntu.com:443": "apt-get install cppcheck, bubblewrap and socat (the central Ubuntu server; the jobs set it, because each cloud has its own regional one)",
     "esm.ubuntu.com:443": "apt-get update on the runner image (Ubuntu Pro source list)",
     "packages.microsoft.com:443": "apt-get update on the runner image (Microsoft source list)"
   },
@@ -27,7 +27,7 @@
       "api.anthropic.com:443", "claude.ai:443", "downloads.claude.ai:443",
       "registry.npmjs.org:443", "release-assets.githubusercontent.com:443",
       "pypi.org:443", "files.pythonhosted.org:443",
-      "azure.archive.ubuntu.com:80", "esm.ubuntu.com:443", "packages.microsoft.com:443"
+      "archive.ubuntu.com:443", "esm.ubuntu.com:443", "packages.microsoft.com:443"
     ],
     "builder.yml publish": ["github.com:443", "api.github.com:443"],
     "inspector.yml review": [
@@ -35,7 +35,7 @@
       "api.anthropic.com:443", "claude.ai:443", "downloads.claude.ai:443",
       "registry.npmjs.org:443", "release-assets.githubusercontent.com:443",
       "pypi.org:443", "files.pythonhosted.org:443",
-      "azure.archive.ubuntu.com:80", "esm.ubuntu.com:443", "packages.microsoft.com:443"
+      "archive.ubuntu.com:443", "esm.ubuntu.com:443", "packages.microsoft.com:443"
     ],
     "inspector.yml post": ["api.github.com:443"],
     "challenger.yml challenge": [
