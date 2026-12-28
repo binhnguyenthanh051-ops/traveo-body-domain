@@ -3,8 +3,8 @@
 
     gh pr diff <n> | python host_tools/diff_material.py --limit 60000
 
-Design documents (ADRs, design notes, CR lists) come first, then requirements and other documents, then the
-rest. Files that do not fit are left out whole and named, so the agent knows what it has not seen.
+Design documents (ADRs, architecture pages, design notes, CR lists) come first, then requirements, other
+documents and code. Drawn figures and generated files come last (F-026). Files that do not fit are left out whole and named, so the agent knows what it has not seen.
 The result never exceeds the limit (in bytes, as UTF-8) and ends with a line break.
 """
 import argparse
@@ -15,6 +15,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import dispatcher  # noqa: E402
 
+PAGE = re.compile(r"docs/architecture/[^/]+\.md")
 HEADER = re.compile(r"diff --git a/(?P<old>.*) b/(?P<new>.*)")
 CUT = "(cut here: the rest of this file does not fit)\n"
 
@@ -29,11 +30,13 @@ def _path(part):
 
 
 def _rank(path):
-    if dispatcher.DESIGN_DOC.fullmatch(path):
+    if path == "docs/traceability.md" or path.endswith(".svg"):      # generated
+        return 4
+    if dispatcher.DESIGN_DOC.fullmatch(path) or PAGE.fullmatch(path):
         return 0
-    if path == "docs/traceability.md":      # generated
-        return 3
-    return 1 if path.startswith("docs/") else 2
+    if path.startswith("docs/requirements/"):
+        return 1
+    return 2 if path.startswith("docs/") else 3
 
 
 def _note(names, room):
