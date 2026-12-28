@@ -2,7 +2,7 @@
 # The owner's merge of this file approves every CR in it and starts the Builder (ADR-0026 D12).
 # Format and checks: host_tools/cr_list.py.
 #
-# Before the merge: the hidden exam's hash below, and the extended flash fake (ADR-0028 D8).
+# Before the merge: the hidden exam's hash below.
 # Added later: the integration into both nodes (ARC-NVM-036, 037 and 080, and Table 10 of the page), then slices 2 and 3 in lists of their own ADRs or here.
 
 adr = "ADR-0028"
