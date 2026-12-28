@@ -49,7 +49,7 @@ caller that forgets the warning would use old data. Nobody needs it today; a dia
 
 **Why:** after a power loss there is always one complete value, without a second copy.
 
-**Rejected:** AUTOSAR's rule that an interrupted save makes the block inconsistent (SWS_Fee_00153, 00154). It is simpler to reason
+**Rejected:** *one commit mark for the whole bank:* each save must be durable on its own. AUTOSAR's rule that an interrupted save makes the block inconsistent (SWS_Fee_00153, 00154). It is simpler to reason
 about, but loses a value that is still there.
 
 ### D5. A bank switch keeps the blocks it doesn't know
@@ -58,15 +58,17 @@ about, but loses a value that is still there.
 **Why:** an older application, installed again, would otherwise delete the blocks of the newer one.
 
 **Rejected:** deleting them, as Infineon's Fee does with its check on. NXP advises against keeping them in production, because a
-switch takes longer and needs more RAM. We accept both, and limit the RAM with an index of 64 IDs.
+switch takes longer and needs more RAM. We accept both, and limit the RAM with an index of 64 IDs. *Copying
+without an index, by searching the old bank for each ID:* no limit, but every read would have to search too.
 
 ### D6. Jobs in small steps, a read-only mode, and erases on permission
-*ARC-NVM-010 to 016, 020.*
+*ARC-NVM-010 to 016, 020, 109.*
 
 **Why:** an erase can delay the SecOC MACs, and only the application knows when that is harmless. Read-only is a
 mode of the same code, so the bootloader can't have a second, different reader.
 
-**Rejected:** a call that waits until the value is saved. It is simplest to use, but blocks its task for several flash steps.
+**Rejected:** *a call that waits until the value is saved:* simplest to use, but it blocks its task for several flash steps. *A save that
+stays pending until erases are allowed:* it would block every read meanwhile. NvM has a queue for that.
 
 ### D7. One contract event shows each finished job
 *ARC-NVM-080.*
@@ -100,10 +102,11 @@ comparison with the last release can show that a frozen block was changed.
 the model). It is never a mix, and *saved* was never reported for the new value.
 
 ### D11. The bootloader only reads, and what it reads is frozen
-*ARC-NVM-021, 110 to 112.*
+*ARC-NVM-021, 110 to 113.*
 
 **Why:** a mistake in a bootloader that can't be updated must not be able to destroy application data.
-For the same reason its reader checks every place and length: what the application wrote may be damaged or forged.
+For the same reason its reader checks every place and length: what the application wrote may be damaged or forged. A CRC is not a
+signature, so no shared value may influence what the bootloader starts.
 
 **Rejected:** *the bootloader also writes and copies what it doesn't know* (TI, NXP): saves flash, but see above. *A shared block at a
 fixed address outside the banks:* it needs its own way to survive a power loss, and a second format to freeze.
@@ -133,6 +136,11 @@ beyond a checksum.
 
 **Price:** 8 KB of large sectors stay free on Node A.
 
+## Not in the first CR list
+
+The list of `docs/crs/ADR-0028.toml` is only slice 1 on the PC. Still to come: the integration with D7 and D14 (ARC-NVM-036, 037, 080),
+slice 2 with D9, D12 and D13, and slice 3 with D11.
+
 ## Consequences
 
 - (+) Interface and flash format stay the same from the first block to the last.
@@ -140,7 +148,7 @@ beyond a checksum.
 - (+) An application update can't break the bootloader's view, and going back to an older application deletes nothing.
 - (−) Slice 1 is much bigger than one block. It may not be scored by the checkpoint on 2027-01-31.
 - (−) **A mistake in the frozen format can't be corrected in the field.** So nothing is released before the erase time, the start
-  time and Node B's sector size are measured (page, Table 10). An older software finds a newer format `BROKEN` and changes nothing.
+  time, Node B's sector size and its programming unit are known (page, Table 10). An older software finds a newer format `BROKEN` and changes nothing.
 - (−) A start reads all entries of the active bank. The time is not measured yet.
 - (−) A sector that can't be erased stops saving in that area. The last values stay readable.
 - (−) The checksum finds faults, not attackers. The freshness store needs more before it moves in.
@@ -149,3 +157,7 @@ beyond a checksum.
 ## The alternative to all of this
 
 **One redundant block in two fixed sectors** (the first version). Much smaller and faster to build. Rejected by the owner: see Context.
+
+**A small file system such as littlefs.** Its metadata pairs follow the same idea: two blocks, a revision count, and commits that are
+appended. It also brings files, folders and its own block allocation, which nobody needs here, and the bootloader would have to
+carry it unchanged for years. Rejected; it is a good design to compare with.

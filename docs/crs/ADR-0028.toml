@@ -38,33 +38,50 @@ criteria = [
 ]
 
 [[cr]]
-key = "fee-read"
-title = "Fee: start in read-only mode, and read"
+key = "fee-start"
+title = "Fee: the interface, and the start in read-only mode"
 type = "new"
 what = """
-`fee.h` with the types and functions of `docs/architecture/nvm.md`, section 2.2; the start (section 5.3) and the read job, in
-`FEE_READ_ONLY` mode. `fee_write` and `fee_invalidate` exist but are refused. This is the reader the bootloader will use. The tests
-build flash images with `fee_format` on the work-flash fake.
-Builds ARC-NVM-001, ARC-NVM-002, ARC-NVM-003, ARC-NVM-010, ARC-NVM-011, ARC-NVM-012, ARC-NVM-013, ARC-NVM-015, ARC-NVM-020, ARC-NVM-021, ARC-NVM-034, ARC-NVM-035, ARC-NVM-053, ARC-NVM-060, ARC-NVM-061, ARC-NVM-062, ARC-NVM-063, ARC-NVM-072. Tag the code and the tests with these IDs
-(`docs/traceability-convention.md`)."""
+`fee.h` with the types and functions of `docs/architecture/nvm.md`, section 2.2, and the start (section 5.3) in `FEE_READ_ONLY` mode. Every
+request is refused until the next CR. The tests build flash images with `fee_format` on the work-flash fake.
+Builds ARC-NVM-001, ARC-NVM-002, ARC-NVM-003, ARC-NVM-011, ARC-NVM-013, ARC-NVM-020, ARC-NVM-060, ARC-NVM-061, ARC-NVM-062, ARC-NVM-063, ARC-NVM-072.
+Tag the code and the tests with these IDs (`docs/traceability-convention.md`)."""
 decisions = ["D2", "D3", "D6", "D11"]
-requirements = ["REQ-NVM-001", "REQ-NVM-004", "REQ-NVM-006", "REQ-NVM-007", "REQ-NVM-009", "REQ-NVM-016"]
+requirements = ["REQ-NVM-006", "REQ-NVM-007", "REQ-NVM-009", "REQ-NVM-016"]
 level = "host"
 criteria = [
   "`fee_init` refuses each of these before any flash access, one test per case: no area, no flash interface, a missing function in it (erase_sector, write, blank_check, read_checked), banks that overlap, a bank that is not aligned to a sector, a bank size that is not a multiple of the sector size or above 64 KB.",
   "The active bank with the higher number is used, whichever of the two it is; a bank without a readable `ACTIVE` or yes in `DECIDED` is not active.",
-  "A read returns the newest completed entry of the ID, with its version and length in `fee_info`.",
-  "An entry whose `VALID` and `DECIDED` are both not good is ignored, and so is one with no in `DECIDED`; the entry before it is the current one.",
-  "When the data or words 0 to 3 of the newest completed entry are damaged, the result is `FEE_LOST`, never the older value.",
-  "A damaged entry in the middle does not hide the entries after it.",
-  "Entries with good checksums but impossible content give `FEE_LOST` for their ID and no call outside the bank, one test per case: data that starts before the end of the entry, ends behind the bank, overlaps the data of a good entry before it, or is not on a word boundary; a length of 0 or above 2048 for data; an unknown kind.",
   "A bank header with a good CRC and another format gives the state `BROKEN`, in either bank and also when the other bank is active; every request is then refused.",
   "Bank numbers 1 and 0xFFFFFFFE are used, 0 and 0xFFFFFFFF make the header invalid.",
-  "An ID that was never saved, or was invalidated, gives `FEE_NO_DATA`; a new chip gives it for every ID; two banks with traces but none active give the state `BROKEN`.",
+  "The state is `STARTING` until the entries are read, then `IDLE`; two banks with traces but none active give `BROKEN`; a new chip gives `IDLE`.",
+  "Requests are refused while the start is running, and in the state `BROKEN`.",
+  "In every test the fake counts 0 erase and 0 program calls, 0 CPU reads and 0 calls outside the area; one call of `fee_main` makes at most 8 reads and blank checks of at most 32 bytes.",
+]
+
+[[cr]]
+key = "fee-read"
+title = "Fee: the read job"
+type = "new"
+what = """
+`fee_read` with its results (`docs/architecture/nvm.md`, sections 2.2 and 4.1), still in `FEE_READ_ONLY` mode. `fee_write` and
+`fee_invalidate` are refused. This is the reader the bootloader will use.
+Builds ARC-NVM-010, ARC-NVM-012, ARC-NVM-015, ARC-NVM-021, ARC-NVM-034, ARC-NVM-035, ARC-NVM-053.
+Tag the code and the tests with these IDs (`docs/traceability-convention.md`)."""
+decisions = ["D3", "D5", "D6", "D11"]
+requirements = ["REQ-NVM-001", "REQ-NVM-004", "REQ-NVM-009", "REQ-NVM-016"]
+level = "host"
+criteria = [
+  "A read returns the newest complete entry of the ID, with its version and length in `fee_info`.",
+  "An entry whose `VALID` and `DECIDED` are both not good is ignored, and so is one with no in `DECIDED`; the entry before it is the current one.",
+  "When the data or words 0 to 3 of the newest complete entry are damaged, the result is `FEE_LOST`, never the older value.",
+  "A damaged entry in the middle does not hide the entries after it.",
+  "Entries with good checksums but impossible content give `FEE_LOST` for their ID and no call outside the bank, one test per case: data that starts before the end of the entry, ends behind the bank, overlaps the data of a good entry before it, or is not on a word boundary; a length of 0 or above 2048 for data; an unknown kind.",
   "A value longer than `size` gives `FEE_TOO_SMALL` with its length in `fee_info`, and `dst` is untouched.",
-  "With more than 64 different IDs in the bank, reading an ID that is not in the index gives `FEE_FAILED`, not `FEE_NO_DATA`.",
-  "While a job is pending or the start is running, every request is refused and the running job ends as without it.",
-  "In every test of this CR the fake counts 0 erase and 0 program calls, 0 CPU reads and 0 calls outside the area; one call of `fee_main` makes at most 8 reads and blank checks of at most 32 bytes.",
+  "An ID that was never saved, or was invalidated, gives `FEE_NO_DATA`; a new chip gives it for every ID.",
+  "With 65 and with 200 different IDs in the bank, every one of them is read correctly, and an ID that was never saved gives `FEE_NO_DATA`.",
+  "While a read is pending, every request is refused and the read ends as without it.",
+  "In every test the fake counts 0 erase and 0 program calls, 0 CPU reads and 0 calls outside the area; one call of `fee_main` makes at most 8 reads and blank checks of at most 32 bytes.",
 ]
 
 [[cr]]
@@ -109,6 +126,7 @@ level = "host"
 criteria = [
   "Power cut at every step of a save, with half-written words that read differently at each start: five later starts all give the value of the first one.",
   "After a cut, the first start programs yes or no into the blank `DECIDED` of the last entry, and nothing else.",
+  "A second cut at every step of that first start: the starts after it give the last saved value or the interrupted one, never a mix, and never lose a value that was reported as saved. The value may change once more between these two (the accepted limit of ADR-0028 D10).",
   "A start without a cut before it programs nothing.",
   "A bank header with `ACTIVE` good and `DECIDED` blank gets yes; an unfinished one gets no and never becomes active later.",
   "In read-only mode nothing is decided or programmed, and the read still returns the last saved value or the new one.",
@@ -130,10 +148,12 @@ criteria = [
   "After a switch every ID that had data has the same value, version and length, for 1, 10 and 64 IDs, and the save that caused it is the newest entry.",
   "A lost value is still `FEE_LOST` after the switch; an invalidated one still gives `FEE_NO_DATA`.",
   "Power cut at every step of a switch, in every mode of the fake: after the reset all IDs have their last saved value, the interrupted save gives the old or the new one, and the next save works.",
+  "The permission is taken away between any two sectors of an erase: the save ends with `FEE_ERASE_NEEDED`, nothing is lost, and a later save with permission works.",
+  "`fee_erase_due` is true exactly while the bank that is not active has no good `READY` or is not blank otherwise.",
   "`ACTIVE` is programmed only after every copied entry was read back, and the old bank is not erased or programmed before that.",
   "A bank is used as the target without an erase only if `READY` is good and every other word is blank.",
-  "Right after `fee_init` erases are not allowed. While they are not, the fake counts no erase call, a save that needs one stays `FEE_PENDING`, and `fee_erase_due` is true; once they are allowed the save ends with `FEE_OK`.",
-  "With more than 64 IDs, or in bank number 0xFFFFFFFE, no switch is started and the save ends with `FEE_FAILED`.",
+  "Right after `fee_init` erases are not allowed. While they are not, the fake counts no erase call, and a save that needs one ends with `FEE_ERASE_NEEDED`: all last saved values are read, right after it and after a reset. The same save ends with `FEE_OK` once erases are allowed.",
+  "With data of more than 64 IDs, or in bank number 0xFFFFFFFE, no switch is started and the save ends with `FEE_FAILED`; every ID can still be read.",
 ]
 
 [[cr]]
@@ -152,7 +172,8 @@ criteria = [
   "A failed step in the target bank leads to one erase and one more try; there is never a third.",
   "If the second try fails too, the save ends with `FEE_FAILED`, the old bank stays active, and all last saved values are read, also after a reset.",
   "Each of the kinds of failure is tested at every step: an erase that reports an error, a program step that reports an error, and a word that reads back wrong.",
-  "A value whose save ended with `FEE_FAILED` is not read after a reset.",
+  "A value whose save ended with `FEE_FAILED` is not read after a reset, also when programming *no* into its `DECIDED` failed too, in every mode of the fake.",
+  "When the second try needs an erase and none is allowed, the save ends with `FEE_ERASE_NEEDED` and all last saved values are read.",
 ]
 
 [[cr]]
@@ -167,7 +188,7 @@ decisions = ["D8", "D10"]
 requirements = ["REQ-NVM-013"]
 level = "host"
 criteria = [
-  "When the `DECIDED` of the last entry or of a bank header cannot be read, the start switches to a clean bank before it accepts a request; it waits for the permission to erase if it needs one.",
+  "When the `DECIDED` of the last entry or of a bank header cannot be read, the start switches to a clean bank before it accepts a request. If that needs an erase and none is allowed, the state stays `STARTING` and `fee_erase_due` is true until it is.",
   "After that start, five later starts give the same values.",
   "Power cut at every step of this start: the next start ends with a value that is the last saved one or the interrupted one, never a mix.",
   "20 000 saves of random IDs, lengths and versions with random power cuts, from a fixed seed: every read matches a plain model in the test.",
@@ -186,8 +207,8 @@ requirements = ["REQ-NVM-017", "REQ-NVM-003", "REQ-NVM-011"]
 level = "host"
 criteria = [
   "After a switch, with erases allowed and no job, `fee_main` erases the old bank, one sector per call, and then programs `READY`; meanwhile the state is `BUSY_INTERNAL`.",
-  "`fee_erase_due` is true from the switch until that erase has started, and false after it.",
-  "A request during that erase is accepted and done before the erase goes on.",
+  "`fee_erase_due` is true from the switch until `READY` was programmed, and false after it.",
+  "A request between two sectors of that erase is accepted and done before the next sector is erased.",
   "Power cut at every step of that erase, in every mode of the fake: after the reset all values are correct, and the bank is erased again before it is used.",
   "When the bank was erased in advance, a later switch makes no erase call.",
   "If that erase reports an error, saves go on with `FEE_OK` until the active bank is full; the next switch tries the erase again, and if it still fails the save ends with `FEE_FAILED` and everything can be read.",
