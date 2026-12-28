@@ -158,6 +158,11 @@ PROT_INC     := -Ishared/prot/include
 PROT_SRC     := shared/prot/src/prot_region.c
 PROT_TEST    := shared/prot/tests/test_prot_region.c
 
+# --- eeprom_emu / Fee: the flash format, pure functions (ADR-0028 D1, D2) ---
+FEE_INC          := -Ishared/eeprom_emu/include
+FEE_FORMAT_SRC   := shared/eeprom_emu/src/fee_format.c
+FEE_FORMAT_TEST  := shared/eeprom_emu/tests/test_fee_format.c
+
 BODYCTL_SRC  := node_a_gateway/app/logic/src/bodyctl.c
 BODYCTL_TEST := node_a_gateway/app/logic/tests/test_bodyctl.c
 
@@ -174,7 +179,7 @@ REPROG_TEST  := node_a_gateway/app/logic/tests/test_reprogram.c
         test_crypto_msg test_ipc_mailbox test_crypto_dispatch test_crypto_keystore \
         test_crypto_verify test_crypto_error test_crypto_mac test_prot_region \
         test_secoc test_secoc_freshness test_secoc_resync test_freshness_store \
-        test_secoc_store test_wflash_fake test_secoc_rx test_log clean lint
+        test_secoc_store test_wflash_fake test_secoc_rx test_log test_fee_format clean lint
 
 test: test_messages test_scheduler test_boot test_boot_secure test_bodyctl test_reprogram \
       test_isotp test_uds_session test_uds_security_access test_uds_download \
@@ -182,7 +187,7 @@ test: test_messages test_scheduler test_boot test_boot_secure test_bodyctl test_
       test_crypto_msg test_ipc_mailbox test_crypto_dispatch test_crypto_keystore \
       test_crypto_verify test_crypto_error test_crypto_mac test_prot_region \
       test_secoc test_secoc_freshness test_secoc_resync test_freshness_store \
-      test_secoc_store test_wflash_fake test_secoc_rx test_log
+      test_secoc_store test_wflash_fake test_secoc_rx test_log test_fee_format
 
 test_messages: $(BUILD)/test_messages
 	@echo "== messages =="
@@ -292,6 +297,10 @@ test_log: $(BUILD)/test_log
 	@echo "== log (structured event channel / M5) =="
 	@$(BUILD)/test_log
 
+test_fee_format: $(BUILD)/test_fee_format
+	@echo "== fee_format (bank header + entry words / ADR-0028) =="
+	@$(BUILD)/test_fee_format
+
 test_prot_region: $(BUILD)/test_prot_region
 	@echo "== prot_region (SMPU/PPU geometry / M4 Seam 5) =="
 	@$(BUILD)/test_prot_region
@@ -319,6 +328,7 @@ lint:
 	         -I shared/boot/include -I shared/can/include -I shared/diag/include \
 	         -I shared/sysmgr/include -I shared/prot/include -I shared/log/include \
 	         -I shared/secoc/include -I shared/secoc_store/include -I shared/crypto/include \
+	         -I shared/eeprom_emu/include \
 	         -I node_a_gateway/app/logic/include -I node_a_gateway/app/include \
 	         $(LINT_SRC)
 	@echo "(MISRA addon: add '--addon=misra.json' once the licensed rule-texts file is in place)"
@@ -347,6 +357,9 @@ $(BUILD)/test_secoc_rx: $(SECOC_RX_SRC) $(SECOC_RX_TEST) $(UNITY_SRC) | $(BUILD)
 
 $(BUILD)/test_log: $(LOG_SRC) $(LOG_TEST) $(UNITY_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) $(UNITY_INC) $(LOG_INC) $(UNITY_SRC) $(LOG_SRC) $(LOG_TEST) -o $@
+
+$(BUILD)/test_fee_format: $(FEE_FORMAT_SRC) $(FEE_FORMAT_TEST) $(UNITY_SRC) | $(BUILD)
+	$(CC) $(CFLAGS) $(UNITY_INC) $(FEE_INC) $(UNITY_SRC) $(FEE_FORMAT_SRC) $(FEE_FORMAT_TEST) -o $@
 
 $(BUILD)/test_prot_region: $(PROT_SRC) $(PROT_TEST) $(UNITY_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) $(UNITY_INC) $(PROT_INC) $(UNITY_SRC) $(PROT_SRC) $(PROT_TEST) -o $@
