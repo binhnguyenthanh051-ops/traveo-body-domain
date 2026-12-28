@@ -81,7 +81,7 @@ jobs:
               gh pr view "$NUMBER" --repo "$GITHUB_REPOSITORY" --json title,body --jq '"Title: " + .title + "\n\n" + .body'
               echo
               echo "## The diff"
-              gh pr diff "$NUMBER" --repo "$GITHUB_REPOSITORY" | python host_tools/diff_material.py --limit 60000
+              gh pr diff "$NUMBER" --repo "$GITHUB_REPOSITORY" | python host_tools/diff_material.py --limit 90000
             else
               echo "## Issue #$NUMBER"
               gh issue view "$NUMBER" --repo "$GITHUB_REPOSITORY" --json title,body --jq '"Title: " + .title + "\n\n" + .body'
