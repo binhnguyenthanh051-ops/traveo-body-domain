@@ -76,7 +76,7 @@ jobs:
           python-version: '3.11'
       - name: Tools the Builder's allowlist runs
         run: |
-          sudo apt-get update && sudo apt-get install -y cppcheck
+          sudo apt-get update && sudo apt-get install -y cppcheck bubblewrap socat
           python -m pip install --require-hashes -r host_tools/requirements.lock
       - name: Drop sudo and container access before any repository or agent code runs
         # ADR-0026 D7: with sudo or Docker, code run later in this job (a test the Builder
@@ -89,6 +89,11 @@ jobs:
           sudo truncate -s 0 /etc/sudoers.d/runner
           if sudo -n true 2>/dev/null; then echo "::error::sudo still works"; exit 1; fi
           if docker info >/dev/null 2>&1; then echo "::error::Docker still works"; exit 1; fi
+      - name: The sandbox for the agent's commands can start
+        # F-028: Claude Code refuses every command when it can't. Fail here, before the agent runs.
+        run: |
+          command -v socat
+          bwrap --ro-bind / / --dev /dev --proc /proc --unshare-net --unshare-pid -- /bin/true
       - name: Branch and identity
         run: |
           git config user.name "traveo-builder[bot]"

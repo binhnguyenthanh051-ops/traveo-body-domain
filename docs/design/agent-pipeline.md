@@ -562,7 +562,7 @@ Each boundary is enforced by the platform, not by the prompt.
 - **Egress (2026-11-14):** every agent job runs harden-runner in `block` mode with the hosts
   measured from audit runs, one list per job in `.github/pipeline/egress.json`, each host with its
   reason; `host_tools/tests/test_egress.py` keeps the workflows in step. Sudo and Docker are off
-  in every job (the Builder drops them itself after `apt-get`), so code run in the job cannot
+  in every job (the Builder and the Inspector drop them themselves after `apt-get`), so code run in the job cannot
   remove the firewall rules. Claude Code's telemetry is turned off, not allowed.
   - What stays reachable: GitHub, the Anthropic API, the npm and PyPI registries and the
     Ubuntu mirrors. These hosts accept any credentials: an agent steered by injected text
