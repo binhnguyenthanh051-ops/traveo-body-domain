@@ -28,12 +28,19 @@ import cr_list  # noqa: E402
 
 ISSUES_API = "repos/{owner}/{repo}/issues"
 
+def _taken(event):
+    """The Dispatcher removes `ready` when it starts the Builder. That uses the approval; it does not
+    withdraw it, and the Builder job checks it once more after that (F-027)."""
+    return (event.get("event") == "unlabeled" and event.get("label", {}).get("name") == "ready"
+            and (event.get("actor") or {}).get("login") == cr_list.ACTIONS_BOT)
+
+
 # @impl ADR-0026 D5 : a label counts only when the owner added it last
 def last_labeler(events, label):
-    """Who added the label last, or None when it was removed after its last add."""
+    """Who added the label last, or None when someone other than the Dispatcher removed it after that."""
     who = None
     for event in events:
-        if event.get("label", {}).get("name") != label:
+        if event.get("label", {}).get("name") != label or _taken(event):
             continue
         if event.get("event") == "labeled":
             who = event["actor"]["login"]
@@ -54,7 +61,7 @@ def ready_time(events, owner):
     """When the owner last added `ready`, or None when `ready` isn't the owner's now."""
     when = None
     for event in events:
-        if event.get("label", {}).get("name") != "ready":
+        if event.get("label", {}).get("name") != "ready" or _taken(event):
             continue
         if event.get("event") == "labeled":
             when = event.get("created_at") if event["actor"]["login"] == owner else None
