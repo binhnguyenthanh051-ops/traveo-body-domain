@@ -3,6 +3,11 @@
 # Format and checks: host_tools/cr_list.py.
 #
 # Before the merge: the hidden exam's hash below.
+#
+# "Every mode of the fake" means the five modes of a half-written word in shared/hal/tests/wflash_fake.h: ECC error, wrong
+# bits, blank, complete, and unstable (another one of the four at each start), the last with at least 20 seeds.
+# Behaviour that a later CR replaces is tested in functions named test_interim_*. Only those tests may be changed or removed by the
+# later CR.
 # Added later: the integration into both nodes (ARC-NVM-036, 037 and 080, and Table 10 of the page), then slices 2 and 3 in lists of their own ADRs or here.
 
 adr = "ADR-0028"
@@ -40,7 +45,7 @@ what = """
 `fee.h` with the types and functions of `docs/architecture/nvm.md`, section 2.2; the start (section 5.3) and the read job, in
 `FEE_READ_ONLY` mode. `fee_write` and `fee_invalidate` exist but are refused. This is the reader the bootloader will use. The tests
 build flash images with `fee_format` on the work-flash fake.
-Builds ARC-NVM-001, ARC-NVM-002, ARC-NVM-003, ARC-NVM-010, ARC-NVM-011, ARC-NVM-012, ARC-NVM-013, ARC-NVM-015, ARC-NVM-020, ARC-NVM-034, ARC-NVM-035, ARC-NVM-053, ARC-NVM-060, ARC-NVM-061, ARC-NVM-072. Tag the code and the tests with these IDs
+Builds ARC-NVM-001, ARC-NVM-002, ARC-NVM-003, ARC-NVM-010, ARC-NVM-011, ARC-NVM-012, ARC-NVM-013, ARC-NVM-015, ARC-NVM-020, ARC-NVM-021, ARC-NVM-034, ARC-NVM-035, ARC-NVM-053, ARC-NVM-060, ARC-NVM-061, ARC-NVM-062, ARC-NVM-063, ARC-NVM-072. Tag the code and the tests with these IDs
 (`docs/traceability-convention.md`)."""
 decisions = ["D2", "D3", "D6", "D11"]
 requirements = ["REQ-NVM-001", "REQ-NVM-004", "REQ-NVM-006", "REQ-NVM-007", "REQ-NVM-009", "REQ-NVM-016"]
@@ -52,6 +57,9 @@ criteria = [
   "An entry whose `VALID` and `DECIDED` are both not good is ignored, and so is one with no in `DECIDED`; the entry before it is the current one.",
   "When the data or words 0 to 3 of the newest completed entry are damaged, the result is `FEE_LOST`, never the older value.",
   "A damaged entry in the middle does not hide the entries after it.",
+  "Entries with good checksums but impossible content give `FEE_LOST` for their ID and no call outside the bank, one test per case: data that starts before the end of the entry, ends behind the bank, overlaps the data of a good entry before it, or is not on a word boundary; a length of 0 or above 2048 for data; an unknown kind.",
+  "A bank header with a good CRC and another format gives the state `BROKEN`, in either bank and also when the other bank is active; every request is then refused.",
+  "Bank numbers 1 and 0xFFFFFFFE are used, 0 and 0xFFFFFFFF make the header invalid.",
   "An ID that was never saved, or was invalidated, gives `FEE_NO_DATA`; a new chip gives it for every ID; two banks with traces but none active give the state `BROKEN`.",
   "A value longer than `size` gives `FEE_TOO_SMALL` with its length in `fee_info`, and `dst` is untouched.",
   "With more than 64 different IDs in the bank, reading an ID that is not in the index gives `FEE_FAILED`, not `FEE_NO_DATA`.",
@@ -65,8 +73,9 @@ title = "Fee: format a new chip, save and invalidate"
 type = "new"
 what = """
 The writing mode: a new chip is formatted, and `fee_write` and `fee_invalidate` append an entry (`docs/architecture/nvm.md`,
-section 5.1). The bank switch is the CR after next: until then a save that does not fit ends with `FEE_FAILED`.
-Builds ARC-NVM-011, ARC-NVM-032, ARC-NVM-040, ARC-NVM-041, ARC-NVM-042, ARC-NVM-043, ARC-NVM-061. Tag the code and the tests with these IDs
+section 5.1). The bank switch is the CR after next: until then a save that does not fit, whose data place is not
+blank, or that has a failed step ends with `FEE_FAILED` at once (`test_interim_*`).
+Builds ARC-NVM-011, ARC-NVM-032, ARC-NVM-040, ARC-NVM-041, ARC-NVM-042, ARC-NVM-043, ARC-NVM-044, ARC-NVM-061. Tag the code and the tests with these IDs
 (`docs/traceability-convention.md`)."""
 decisions = ["D2", "D3", "D4", "D6"]
 requirements = ["REQ-NVM-001", "REQ-NVM-002", "REQ-NVM-003", "REQ-NVM-009", "REQ-NVM-011"]
@@ -78,7 +87,7 @@ criteria = [
   "The order is words 0 to 3, data, `VALID`, `DECIDED`, and each of them is read back before the next is programmed.",
   "Power cut at every step of a save, in every mode of the fake: after the reset the read gives the last saved value or the new one, whole, and the new one whenever `FEE_OK` was reported.",
   "At least one blank entry stays between the last entry and the data; a save that would break this does not fit.",
-  "A save into a data place that is not blank is not tried there.",
+  "New data ends where the lowest data of all good entries begins; if that place is not blank, nothing is programmed there.",
   "When a program step reports an error or reads back wrong before `VALID` is good, the result is `FEE_FAILED`, the entry gets no in `DECIDED`, and the last saved value is read, also after a reset.",
   "After `fee_invalidate` the ID gives `FEE_NO_DATA`, also after a reset, until it is saved again.",
   "The fake counts 0 reprogrammed words in every test, and one call of `fee_main` makes at most one erase or one program call.",
@@ -90,7 +99,8 @@ title = "Fee: decide once what a power cut left open"
 type = "new"
 what = """
 The start in writing mode settles the last entry and the bank headers (`docs/architecture/nvm.md`, section 6.2; ADR-0028 D10). The case
-that needs a clean bank comes with the bank switch: until then the state is `BROKEN` for it.
+that needs a clean bank comes with the bank switch: until then the state is `BROKEN` for it
+(`test_interim_*`).
 Builds ARC-NVM-060, ARC-NVM-070, ARC-NVM-072. Tag the code and the tests with these IDs
 (`docs/traceability-convention.md`)."""
 decisions = ["D10"]
@@ -109,12 +119,12 @@ key = "fee-switch"
 title = "Fee: switch to the other bank"
 type = "new"
 what = """
-The bank switch (`docs/architecture/nvm.md`, section 5.2) when a save does not fit, when a step of a save failed, and when a decision
-cannot be read (section 6.2).
-Builds ARC-NVM-043, ARC-NVM-050, ARC-NVM-051, ARC-NVM-052, ARC-NVM-053, ARC-NVM-054, ARC-NVM-055, ARC-NVM-071. Tag the code and the tests with these IDs
-(`docs/traceability-convention.md`)."""
-decisions = ["D4", "D5", "D8", "D10"]
-requirements = ["REQ-NVM-003", "REQ-NVM-011", "REQ-NVM-012", "REQ-NVM-013"]
+The bank switch (`docs/architecture/nvm.md`, section 5.2) when a save does not fit, and `fee_allow_erase`. A step that fails in the
+target bank still ends the save with `FEE_FAILED` at once (`test_interim_*`): the second try is the next CR.
+Builds ARC-NVM-014, ARC-NVM-016, ARC-NVM-042, ARC-NVM-044, ARC-NVM-050, ARC-NVM-051, ARC-NVM-052, ARC-NVM-053, ARC-NVM-054, ARC-NVM-063. Tag the
+code and the tests with these IDs (`docs/traceability-convention.md`)."""
+decisions = ["D5", "D6"]
+requirements = ["REQ-NVM-003", "REQ-NVM-012", "REQ-NVM-017"]
 level = "host"
 criteria = [
   "After a switch every ID that had data has the same value, version and length, for 1, 10 and 64 IDs, and the save that caused it is the newest entry.",
@@ -122,30 +132,63 @@ criteria = [
   "Power cut at every step of a switch, in every mode of the fake: after the reset all IDs have their last saved value, the interrupted save gives the old or the new one, and the next save works.",
   "`ACTIVE` is programmed only after every copied entry was read back, and the old bank is not erased or programmed before that.",
   "A bank is used as the target without an erase only if `READY` is good and every other word is blank.",
-  "A failed step in the target bank leads to one more try after an erase; if that fails too, the save ends with `FEE_FAILED` and all last saved values can be read, also after a reset.",
-  "A save whose first try failed ends with `FEE_OK` when the switch and the second try succeed.",
-  "With more than 64 IDs no switch is started and the save ends with `FEE_FAILED`.",
-  "When the last `DECIDED` cannot be read, the start copies everything into a clean bank before it accepts a request.",
-  "20 000 saves of random IDs, lengths and versions with random power cuts, from a fixed seed: every read matches a plain model in the test. The test takes less than 20 s.",
+  "Right after `fee_init` erases are not allowed. While they are not, the fake counts no erase call, a save that needs one stays `FEE_PENDING`, and `fee_erase_due` is true; once they are allowed the save ends with `FEE_OK`.",
+  "With more than 64 IDs, or in bank number 0xFFFFFFFE, no switch is started and the save ends with `FEE_FAILED`.",
+]
+
+[[cr]]
+key = "fee-retry"
+title = "Fee: try a failed save once more in a clean bank"
+type = "new"
+what = """
+When a step fails with the power on (`docs/architecture/nvm.md`, sections 5.1 and 5.2): a failed save switches the bank and tries again, and
+a failed step in the target bank erases it and tries again. Replaces the `test_interim_*` tests of a failed step.
+Builds ARC-NVM-043, ARC-NVM-055. Tag the code and the tests with these IDs (`docs/traceability-convention.md`)."""
+decisions = ["D4", "D5"]
+requirements = ["REQ-NVM-011"]
+level = "host"
+criteria = [
+  "A save whose first try failed ends with `FEE_OK` when the switch and the second try succeed, and the value is read after a reset.",
+  "A failed step in the target bank leads to one erase and one more try; there is never a third.",
+  "If the second try fails too, the save ends with `FEE_FAILED`, the old bank stays active, and all last saved values are read, also after a reset.",
+  "Each of the kinds of failure is tested at every step: an erase that reports an error, a program step that reports an error, and a word that reads back wrong.",
+  "A value whose save ended with `FEE_FAILED` is not read after a reset.",
+]
+
+[[cr]]
+key = "fee-rebuild"
+title = "Fee: a clean bank when a decision cannot be read, and the long run"
+type = "new"
+what = """
+When the last `DECIDED` cannot be read, the start copies everything into a clean bank before the first answer (`docs/architecture/nvm.md`,
+section 6.2). Replaces the `test_interim_*` test of `fee-decide`. Also adds one long random run over everything built so far.
+Builds ARC-NVM-071. Tag the code and the tests with this ID (`docs/traceability-convention.md`)."""
+decisions = ["D8", "D10"]
+requirements = ["REQ-NVM-013"]
+level = "host"
+criteria = [
+  "When the `DECIDED` of the last entry or of a bank header cannot be read, the start switches to a clean bank before it accepts a request; it waits for the permission to erase if it needs one.",
+  "After that start, five later starts give the same values.",
+  "Power cut at every step of this start: the next start ends with a value that is the last saved one or the interrupted one, never a mix.",
+  "20 000 saves of random IDs, lengths and versions with random power cuts, from a fixed seed: every read matches a plain model in the test.",
 ]
 
 [[cr]]
 key = "fee-erase"
-title = "Fee: erase only when allowed, and in advance"
+title = "Fee: erase the old bank in advance"
 type = "new"
 what = """
-`fee_allow_erase` (`docs/architecture/nvm.md`, sections 2.2 and 7): the old bank is erased after a switch as soon as erases are allowed,
-so that the next switch finds an empty bank.
-Builds ARC-NVM-014, ARC-NVM-056. Tag the code and the tests with these IDs
-(`docs/traceability-convention.md`)."""
+After a switch the old bank is erased as soon as erases are allowed (`docs/architecture/nvm.md`, sections 5.2 and 7), so that the next
+switch finds an empty bank.
+Builds ARC-NVM-016, ARC-NVM-056, ARC-NVM-057. Tag the code and the tests with these IDs (`docs/traceability-convention.md`)."""
 decisions = ["D5", "D6"]
-requirements = ["REQ-NVM-017", "REQ-NVM-003"]
+requirements = ["REQ-NVM-017", "REQ-NVM-003", "REQ-NVM-011"]
 level = "host"
 criteria = [
-  "While erases are not allowed the fake counts no erase call, whatever is requested; right after `fee_init` they are not allowed.",
-  "A save that needs an erase stays `FEE_PENDING` while erases are not allowed, and ends with `FEE_OK` once they are.",
   "After a switch, with erases allowed and no job, `fee_main` erases the old bank, one sector per call, and then programs `READY`; meanwhile the state is `BUSY_INTERNAL`.",
+  "`fee_erase_due` is true from the switch until that erase has started, and false after it.",
   "A request during that erase is accepted and done before the erase goes on.",
-  "Power cut at every step of that erase: after the reset all values are correct, and the bank is erased again before it is used.",
+  "Power cut at every step of that erase, in every mode of the fake: after the reset all values are correct, and the bank is erased again before it is used.",
   "When the bank was erased in advance, a later switch makes no erase call.",
+  "If that erase reports an error, saves go on with `FEE_OK` until the active bank is full; the next switch tries the erase again, and if it still fails the save ends with `FEE_FAILED` and everything can be read.",
 ]

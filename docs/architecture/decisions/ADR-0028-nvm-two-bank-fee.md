@@ -27,7 +27,7 @@ without touching it. Fee is built first and completely.
 **Rejected:** vendor EEPROM emulation, because building this is the point of the stage.
 
 ### D2. Two banks, entries from the front, data from the back
-*ARC-NVM-030 to 033, 036.*
+*ARC-NVM-030 to 033, 036, 062, 063.*
 
 **Why:** all entries have the same size, so a damaged one can't hide those after it. The large sectors were
 unused, and a bank needs 4 erases there instead of 64 in the small ones.
@@ -41,10 +41,11 @@ two banks:* not needed at this size, and a spare bank can be added later without
 **Why:** it makes a sequence number per record unnecessary. A damaged current value is reported as lost, because
 silently returning an older one would break "saved means durable".
 
-**Rejected:** the sequence number of the first version (owner decision of 2026-12-26).
+**Rejected:** the sequence number of the first version (owner decision of 2026-12-26). *Returning the older value with a warning:* a
+caller that forgets the warning would use old data. Nobody needs it today; a diagnostic read can be added without a new format.
 
 ### D4. A save never touches the old value
-*ARC-NVM-040 to 043.*
+*ARC-NVM-040 to 044.*
 
 **Why:** after a power loss there is always one complete value, without a second copy.
 
@@ -52,7 +53,7 @@ silently returning an older one would break "saved means durable".
 about, but loses a value that is still there.
 
 ### D5. A bank switch keeps the blocks it doesn't know
-*ARC-NVM-050 to 056.*
+*ARC-NVM-050 to 057.*
 
 **Why:** an older application, installed again, would otherwise delete the blocks of the newer one.
 
@@ -60,7 +61,7 @@ about, but loses a value that is still there.
 switch takes longer and needs more RAM. We accept both, and limit the RAM with an index of 64 IDs.
 
 ### D6. Jobs in small steps, a read-only mode, and erases on permission
-*ARC-NVM-010 to 015, 020.*
+*ARC-NVM-010 to 016, 020.*
 
 **Why:** an erase can delay the SecOC MACs, and only the application knows when that is harmless. Read-only is a
 mode of the same code, so the bootloader can't have a second, different reader.
@@ -83,7 +84,7 @@ owner builds it with Claude Code, not the Builder:** a wrong fake makes every te
 runs also cut the supply by hand.
 
 ### D9. One layout file per node, checked against the last release
-*ARC-NVM-103, 104 (slice 2).*
+*ARC-NVM-103, 104, 108 (slice 2).*
 
 **Why:** only a file that lists every user of the flash can show that two of them overlap, and only a
 comparison with the last release can show that a frozen block was changed.
@@ -99,9 +100,10 @@ comparison with the last release can show that a frozen block was changed.
 the model). It is never a mix, and *saved* was never reported for the new value.
 
 ### D11. The bootloader only reads, and what it reads is frozen
-*ARC-NVM-110 to 112.*
+*ARC-NVM-021, 110 to 112.*
 
 **Why:** a mistake in a bootloader that can't be updated must not be able to destroy application data.
+For the same reason its reader checks every place and length: what the application wrote may be damaged or forged.
 
 **Rejected:** *the bootloader also writes and copies what it doesn't know* (TI, NXP): saves flash, but see above. *A shared block at a
 fixed address outside the banks:* it needs its own way to survive a power loss, and a second format to freeze.
@@ -137,7 +139,8 @@ beyond a checksum.
 - (+) A normal save erases nothing, so the SecOC risk is limited to a bank switch.
 - (+) An application update can't break the bootloader's view, and going back to an older application deletes nothing.
 - (−) Slice 1 is much bigger than one block. It may not be scored by the checkpoint on 2027-01-31.
-- (−) **A mistake in the frozen format can't be corrected in the field.**
+- (−) **A mistake in the frozen format can't be corrected in the field.** So nothing is released before the erase time, the start
+  time and Node B's sector size are measured (page, Table 10). An older software finds a newer format `BROKEN` and changes nothing.
 - (−) A start reads all entries of the active bank. The time is not measured yet.
 - (−) A sector that can't be erased stops saving in that area. The last values stay readable.
 - (−) The checksum finds faults, not attackers. The freshness store needs more before it moves in.

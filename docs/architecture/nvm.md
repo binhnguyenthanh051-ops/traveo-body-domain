@@ -80,6 +80,7 @@ fee_state_t  fee_state(const fee_t *f);    /* STARTING, IDLE, BUSY, BUSY_INTERNA
 fee_result_t fee_result(const fee_t *f);   /* Table 4 */
 fee_info_t   fee_info(const fee_t *f);     /* version and length found by the last read */
 void         fee_allow_erase(fee_t *f, bool allowed);
+bool         fee_erase_due(const fee_t *f); /* an erase waits for permission */
 ```
 
 **Table 3.** What a caller must know.
@@ -88,7 +89,7 @@ void         fee_allow_erase(fee_t *f, bool allowed);
 |---|---|
 | Mode | the bootloader uses `FEE_READ_ONLY`, the application the writing mode |
 | Erase | right after `fee_init`, erases are not allowed. They may delay the SecOC MACs (section 7) |
-| Size | Fee needs no list of blocks: the length comes with each write. 2048 bytes leave room for a certificate |
+| Size | Fee needs no list of blocks: the length comes with each write. 2048 bytes leave room for a certificate. A bank has at most 64 KB, because the place of the data has 16 bits |
 | Buffers | `src` and `dst` stay valid and unchanged until the job ends. `dst` counts only with `OK` |
 
 **Table 4.** Results of a Fee job.
@@ -113,6 +114,8 @@ void         fee_allow_erase(fee_t *f, bool allowed);
   (REQ-NVM-017)
 - **[ARC-NVM-015]** Version and length (1 to 2048 bytes) are stored with every value, and `fee_info` reports them after a
   read. (REQ-NVM-004)
+- **[ARC-NVM-016]** `fee_erase_due` is true while an erase waits for permission, for a pending save or in advance.
+  (REQ-NVM-017)
 
 ### 2.3 Below Fee: `hal_flash_if_t`
 
@@ -120,6 +123,9 @@ It exists today (`shared/hal/include/hal.h`). Reading erased or half-written fla
 
 - **[ARC-NVM-020]** Fee reads the flash only with `read_checked`, and only where `blank_check` found it not blank. It never
   uses the plain `read`. (REQ-NVM-006)
+- **[ARC-NVM-021]** Words 0 to 3 of an entry also count as damaged when the kind is unknown, the length is not allowed, or
+  the data does not lie between the entry and the end of the bank, on a word boundary and below the data of all good entries
+  before it. So Fee never reads outside the bank, whatever is in the flash. (REQ-NVM-004, REQ-NVM-006, REQ-NVM-007)
 
 ## 3. Using it
 
@@ -150,7 +156,10 @@ readers = ["app"]                   # add "fbl" and the block is frozen
   refuses areas that overlap or are not aligned, an ID used twice and an unknown key. It then names the rule and the entry, and
   writes nothing. The same layout always gives the same files. (REQ-NVM-010)
 - **[ARC-NVM-104]** CI compares the layout with the one of the last release: no reused ID, no changed length without a new
-  version, no changed frozen block, and all blocks together fill at most half a bank. (REQ-NVM-010)
+  version, no changed frozen block. The blocks of both layouts together are at most 64 and fill at most half a bank.
+  (REQ-NVM-010)
+- **[ARC-NVM-108]** A block that is no longer needed moves to the list of retired IDs in the layout. NvM invalidates the
+  retired IDs at the start. A block the bootloader reads can't be retired. (REQ-NVM-010, REQ-NVM-012)
 
 ## 4. The flash format
 
@@ -178,7 +187,7 @@ same size, so a damaged one never hides those after it. One empty entry always s
 
 | Word | Content |
 |---|---|
-| 0 | length in bytes (16 bits, low half) · block ID (16) |
+| 0 | length in bytes (16 bits, low half; 0 for kinds 2 and 3) · block ID (16) |
 | 1 | place of the data (16 bits, bytes from the start of the bank) · version (8) · kind (8): 1 data, 2 lost, 3 invalidated |
 | 2 | CRC-32 of the data, with its padding |
 | 3 | CRC-32 of words 0 to 2 |
@@ -190,8 +199,8 @@ same size, so a damaged one never hides those after it. One empty entry always s
 - **[ARC-NVM-032]** Entries are appended from the front of the bank, data from the back. At least one blank entry stays
   between them. (REQ-NVM-014)
 - **[ARC-NVM-033]** All words are little-endian, and all CRCs are CRC-32 (IEEE 802.3). (REQ-NVM-014)
-- **[ARC-NVM-034]** The current value of an ID is its newest completed entry in the active bank with the higher number.
-  (REQ-NVM-002)
+- **[ARC-NVM-034]** An entry is complete when `VALID` or a *yes* in `DECIDED` is good, and `DECIDED` is not *no*. The
+  current value of an ID is its newest complete entry in the active bank with the higher number. (REQ-NVM-002)
 - **[ARC-NVM-035]** If the current value is damaged, the result is `FEE_LOST`. Fee never returns an older one instead.
   (REQ-NVM-002, REQ-NVM-004)
 
@@ -251,6 +260,8 @@ switch. That is about 95 million saves over 250 000 erases per bank, against 250
   the bank first (5.2). (REQ-NVM-003)
 - **[ARC-NVM-043]** If a step fails before `VALID` is good, the entry gets *no* in `DECIDED`. Fee switches the bank and
   tries once more, then reports `FEE_FAILED`. (REQ-NVM-011)
+- **[ARC-NVM-044]** New data ends where the lowest data of all good entries begins. If that place is not blank, Fee programs
+  nothing there and switches the bank. (REQ-NVM-003)
 
 ### 5.2 A bank switch
 
@@ -272,6 +283,8 @@ switch. That is about 95 million saves over 250 000 erases per bank, against 250
   with `FEE_FAILED` and the old bank stays active. (REQ-NVM-011)
 - **[ARC-NVM-056]** After a switch, Fee erases the old bank as soon as erases are allowed and no job is pending, then
   programs `READY`. (REQ-NVM-017)
+- **[ARC-NVM-057]** If that erase fails, Fee goes on saving in the active bank. It tries the erase again when the next
+  switch needs the bank. (REQ-NVM-011)
 
 Erasing in advance means that a later switch finds an empty bank ready.
 
@@ -285,8 +298,17 @@ Erasing in advance means that a later switch finds an empty bank ready.
   not *no*. (REQ-NVM-013)
 - **[ARC-NVM-061]** Without an active bank, Fee formats bank 0 only if there is no trace of an `ACTIVE` or a *yes* either.
   Otherwise the state is `BROKEN` and nothing is erased. (REQ-NVM-004)
+- **[ARC-NVM-062]** If the header of either bank has a good CRC but another format, the state is `BROKEN`. In this
+  state every request is refused, and nothing is erased or programmed. (REQ-NVM-014)
+- **[ARC-NVM-063]** Bank numbers go from 1 to `0xFFFF_FFFE`. A header with another number is not valid. In the last bank a
+  save that doesn't fit ends with `FEE_FAILED`. (REQ-NVM-013)
 
 In read-only mode, Fee never formats: a new chip simply has no data.
+
+**Why both banks are checked for another format.** After its first switch, a newer software leaves one bank in the new format and
+one in the old. An older software that looked only for banks it knows would return old values, and later erase the new ones. The
+last bank number can't be reached by use: the flash is worn out after 250 000 erases. The rule is there for damaged or forged
+headers.
 
 ## 6. When something goes wrong
 
@@ -302,7 +324,10 @@ In read-only mode, Fee never formats: a new chip simply has no data.
 | Power loss during an erase | no `READY`: the bank is erased again |
 | One word of a saved value or its entry goes bad | that block is `LOST`, reported. All others are fine |
 | One word of a bank header or of a mark goes bad | nothing lost: they are there twice |
-| A sector can't be erased any more | the active bank stays readable, saves end with `FAILED` |
+| A sector can't be erased any more | saves go on until the active bank is full, then they end with `FAILED`. Everything stays readable |
+| Saves are cut or fail again and again | each try uses up its entry and data; the next switch wins the space back |
+| An entry points outside the bank | that block is `LOST`, and nothing outside is read |
+| A newer format in one of the banks | `BROKEN`, nothing is changed |
 
 ### 6.2 Why there is a word `DECIDED`
 
@@ -313,8 +338,8 @@ appear, vanish and appear again. So the first start after a cut decides once and
   bank headers, before the first answer. (REQ-NVM-013)
 - **[ARC-NVM-071]** If such a `DECIDED` can't be read, Fee copies everything into a clean bank before the first answer.
   (REQ-NVM-013)
-- **[ARC-NVM-072]** In read-only mode nothing is decided. An entry counts when its `VALID` or a *yes* in its `DECIDED` is
-  good. (REQ-NVM-016)
+- **[ARC-NVM-072]** In read-only mode nothing is decided or programmed. ARC-NVM-034 applies to the marks as they read at
+  this start. (REQ-NVM-016)
 
 ### 6.3 Tried in a model
 
@@ -341,16 +366,18 @@ The CM0+ runs flash erases **and** SecOC MACs, and a MAC may take at most 10 ms.
 twice. Here a save only programs about 10 words, and an erase comes once in about 190 saves.
 
 - `fee_allow_erase` keeps erases out of critical times. At start-up, before CAN traffic, they are allowed.
-- If erases stay forbidden and both banks are full, a save waits with `PENDING`.
+- If erases stay forbidden and the active bank is full, a save waits with `PENDING`. Fee sets no time limit: only the application
+  knows when an erase is harmless. `fee_erase_due` tells it early, about one bank before a save has to wait.
 - **RAM:** about 0.5 KB for the index, and one 32-byte step buffer. NvM adds one copy of each block.
 
-**Table 10.** Open until the integration into the nodes.
+**Table 10.** Open until the integration into the nodes. **There is no release before all four are closed,** because the format, the
+place and the bank size are frozen with it. Until then they can still change.
 
 | # | Open point | Needed for |
 |---|---|---|
 | V1 | Fee and the freshness store share one DMA channel and buffer: every port call needs a lock | any use on the chip |
 | V2 | *T*, the longest erase of a 2 KB sector, with MACs running | when erases are allowed: *T* up to 5 ms at any time; up to 50 ms only at start-up and before a planned reset, or with a suspended erase; above that never while frames run |
-| V3 | the large sector size of Node B | Table 7 |
+| V3 | the large sector size of Node B. The format doesn't depend on it, but a bank must be whole sectors | Table 7 |
 | V4 | the time of a start with a full bank | the boot time |
 
 The limits in V2 are a proposal until *T* is known. 5 ms is half of the MAC timeout.
@@ -415,7 +442,7 @@ A changed *meaning* (seconds become milliseconds) can't be found by a tool. The 
 ## 9. Building it in slices
 
 **Table 12.** The format and `fee.h` are complete in slice 1. Later slices add code, not a new format. IDs below 100 belong to
-slice 1 or the integration (036, 037, 080), 101 to 107 to slice 2, and 110 to 112 to slice 3.
+slice 1 or the integration (036, 037, 080), 101 to 108 to slice 2, and 110 to 112 to slice 3.
 
 | Slice | Content | Not yet |
 |---|---|---|
@@ -428,12 +455,11 @@ slice 1 or the integration (036, 037, 080), 101 to 107 to slice 2, and 110 to 11
 
 - One area writes one record at a time. NvM's queue hides that.
 - A sector that can't be erased stops saving in that area. NXP replaces bad sectors. We could add it with a spare bank.
-- Two copies of a block help only if they lie in different sectors. How is open until slice 2:
+- Two copies of a block help only if they lie in different sectors. How is open until slice 2 (ARC-NVM-107).
+- The checksum finds faults, not attackers. The freshness store needs more before it moves in.
 
 - **[ARC-NVM-107]** A redundant block is kept in two copies in different sectors. If one is damaged, NvM uses the other,
   reports it, and writes the damaged one again. (REQ-NVM-005)
-
-- The checksum finds faults, not attackers. The freshness store needs more before it moves in.
 
 ## 10. Where each idea comes from
 
