@@ -9,6 +9,7 @@ gap. It is deterministic on purpose: no judgment, no LLM, an exact right answer.
 Inputs (read only):
     docs/requirements/*.md            REQ headings ("### REQ-X-NNN — title") and the
                                       coverage matrix (Traces / Verified by / On silicon)
+    docs/architecture/*.md            design statements: "**[ARC-X-NNN]** text (REQ-X-NNN)"
     docs/architecture/decisions/*.md  ADR ids, status, sub-decision headings ("### Dn.")
     source files (git-tracked + untracked-not-ignored; .c .h .py .s .S)
                                       the impl / test / design-only tags (convention §2)
@@ -16,11 +17,15 @@ Inputs (read only):
 Output: docs/traceability.md (generated, committed as an artifact).
 
 A GAP (exit 1) is any of:
-    no-impl         a REQ with no impl tag and no design-only tag
-    no-test         a REQ with no test tag and no design-only tag
-    dangling        a tag naming a REQ, ADR or ADR sub-decision that does not exist
-    malformed       a tag whose ID looks like a REQ/ADR but doesn't match the scheme
-    bad-trace       a requirement tracing to an ADR / sub-decision that does not exist
+    no-impl         a REQ or ARC with no impl tag and no design-only tag. A REQ also counts as
+                    tagged when every design statement that names it is
+    no-test         the same for the test tag
+    dangling        a tag naming a REQ, ARC, ADR or ADR sub-decision that does not exist
+    malformed       an ID that looks like a REQ/ARC/ADR but doesn't match the scheme
+    bad-trace       a requirement or statement tracing to something that does not exist
+    arc-no-req      a design statement that doesn't end with its requirements in brackets
+    arc-duplicate   an ARC ID used twice
+    req-no-arc      a REQ no design statement names, in an area that has design statements
     matrix-drift    the matrix says test_x verifies a REQ, but test_x has no test tag for it
     matrix-only / body-only   a REQ in the coverage matrix but not the body, or vice versa
     no-silicon      an "On silicon" cell that is empty, names a missing file, or says
@@ -79,6 +84,10 @@ SKIP_DIRS = {".git", "build", "vendor", "docs", "libs", "mtb_shared",
 
 REQ_ID_RE = re.compile(r"REQ-[A-Z][A-Z0-9]*-\d{3}")
 ADR_ID_RE = re.compile(r"ADR-\d{4}")
+ARC_ID_RE = re.compile(r"ARC-[A-Z][A-Z0-9]*-\d{3}")
+ARC_DIR = Path("docs") / "architecture"
+ARC_MARK_RE = re.compile(r"\*\*\[(ARC-[^\]]*)\]\*\*")
+ARC_LINKS_RE = re.compile(r"\(((?:REQ|ADR)-[^()]*)\)\s*$")
 # keyword, ID token, optional " Dn" sub-decision (ADR tags only).
 TAG_RE = re.compile(r"@(impl|test|design-only)[ \t]+([^\s:*]+)(?:[ \t]+D(\d+)\b)?")
 REQ_HEADING_RE = re.compile(rf"^###\s+({REQ_ID_RE.pattern})\b\s*[—–-]*\s*(.*)$")
@@ -120,6 +129,17 @@ class Req:
     verified_by: list[str] = field(default_factory=list)
     silicon: str | None = None        # raw cell; None = the file has no such column
     observed: str | None = None       # raw "Observed by" cell; None = no such column
+
+
+@dataclass
+class Arc:
+    """A binding statement of an architecture page (docs/rules/ArchitectureDocs.md)."""
+    id: str
+    source: str
+    line: int
+    text: str = ""
+    reqs: list[str] = field(default_factory=list)
+    traces: list[tuple[str, int | None]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -196,7 +216,9 @@ def parse_requirements(path: Path, rel: str) -> tuple[list[Req], bool]:
         req.short = cell("short")
         traces = cell("traces")
         for adr, subs in ADR_REF_RE.findall(traces):
-            _add_trace(req, adr, None)
+            nums = [int(n) for n in re.findall(r"D(\d+)", subs)]
+            for n in nums or [None]:
+                _add_trace(req, adr, n)
         bare = ADR_REF_RE.sub("", traces)          # "D1, D9" => sub-decisions of the primary ADR
         if primary_adr:
             for n in re.findall(r"\bD(\d+)\b", bare):
@@ -229,6 +251,47 @@ def parse_requirements(path: Path, rel: str) -> tuple[list[Req], bool]:
                     _add_trace(current, adr, None)
 
     return list(reqs.values()), has_silicon_col
+
+
+def parse_arcs(path: Path, rel: str) -> list[Arc]:
+    """The design statements of one page. A statement runs from its mark to the next blank line,
+    bullet, table row, heading or mark, and ends with "(REQ-X-NNN, ...)"."""
+    arcs: list[Arc] = []
+    parts: list[str] | None = None
+    fenced = False
+
+    def close() -> None:
+        nonlocal parts
+        if parts is not None:
+            text = " ".join(p.strip() for p in parts).strip()
+            links = ARC_LINKS_RE.search(text)
+            if links:
+                arcs[-1].reqs = REQ_ID_RE.findall(links[1])
+                for adr, subs in ADR_REF_RE.findall(links[1]):
+                    nums = re.findall(r"D(\d+)", subs)
+                    arcs[-1].traces += [(adr, int(n)) for n in nums] or [(adr, None)]
+                text = text[:links.start()].strip()
+            arcs[-1].text = text
+        parts = None
+
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+            close()
+            continue
+        if fenced:
+            continue
+        mark = ARC_MARK_RE.search(line)
+        if mark:
+            close()
+            arcs.append(Arc(mark[1], rel, number))
+            parts = [line[mark.end():]]
+        elif not line.strip() or re.match(r"\s*([-*|#]|\d+\.)\s?", line) and not line.lstrip().startswith("**"):
+            close()
+        elif parts is not None:
+            parts.append(line)
+    close()
+    return arcs
 
 
 def parse_adrs(root: Path) -> dict[str, Adr]:
@@ -282,11 +345,11 @@ def scan_tags(root: Path, files: list[str]) -> tuple[list[Tag], list[Gap]]:
             for m in TAG_RE.finditer(line):
                 kind, token, sub = m.group(1), m.group(2), m.group(3)
                 where = f"{rel}:{lineno}"
-                if REQ_ID_RE.fullmatch(token):
+                if REQ_ID_RE.fullmatch(token) or ARC_ID_RE.fullmatch(token):
                     tags.append(Tag(kind, token, None, rel, lineno))
                 elif ADR_ID_RE.fullmatch(token):
                     tags.append(Tag(kind, token, int(sub) if sub else None, rel, lineno))
-                elif token.startswith(("REQ", "ADR")):
+                elif token.startswith(("REQ", "ADR", "ARC")):
                     gaps.append(Gap("malformed", token,
                                     f"tag ID `{token}` doesn't match the scheme", where))
     return tags, gaps
@@ -302,9 +365,20 @@ class Model:
     gaps: list[Gap]
     silicon_cols: dict[str, bool]          # requirements file -> has the column
     events: dict[str, str] = field(default_factory=dict)   # registry: name -> class
+    arcs: list[Arc] = field(default_factory=list)
 
     def tags_for(self, req_id: str, kind: str) -> list[Tag]:
         return [t for t in self.tags if t.id == req_id and t.kind == kind]
+
+    def arcs_of(self, req_id: str) -> list[Arc]:
+        return [a for a in self.arcs if req_id in a.reqs]
+
+    def covered(self, id_: str, kind: str) -> bool:
+        """Tagged itself, or (a requirement) through every design statement that names it."""
+        if self.tags_for(id_, kind) or self.tags_for(id_, "design-only"):
+            return True
+        arcs = self.arcs_of(id_)
+        return bool(arcs) and all(self.covered(a.id, kind) for a in arcs)
 
 
 def silicon_problem(cell: str, root: Path) -> str | None:
@@ -381,12 +455,34 @@ def build_model(root: Path) -> Model:
     tags, gaps = scan_tags(root, files)
     stems = {Path(f).stem for f in files}
     known = {r.id for r in reqs}
+    arcs = [a for path in sorted((root / ARC_DIR).glob("*.md"))
+            for a in parse_arcs(path, path.relative_to(root).as_posix())]
+    seen: set[str] = set()
+    for a in arcs:
+        where = f"{a.source}:{a.line}"
+        if not ARC_ID_RE.fullmatch(a.id):
+            gaps.append(Gap("malformed", a.id, "the statement's ID doesn't match the scheme", where))
+        if a.id in seen:
+            gaps.append(Gap("arc-duplicate", a.id, "this ID is already used by another statement", where))
+        seen.add(a.id)
+        if not a.reqs:
+            gaps.append(Gap("arc-no-req", a.id, "doesn't end with its requirements: (REQ-X-NNN)", where))
+        for q in a.reqs:
+            if q not in known:
+                gaps.append(Gap("bad-trace", a.id, f"names {q}, which doesn't exist", where))
+        for adr, sub in a.traces:
+            if adr not in adrs or sub is not None and sub not in adrs[adr].subs:
+                gaps.append(Gap("bad-trace", a.id, f"names {adr}" + (f" D{sub}" if sub is not None else "")
+                                + ", which doesn't exist", where))
 
     for t in tags:
         where = f"{t.path}:{t.line}"
         if t.id.startswith("REQ-"):
             if t.id not in known:
                 gaps.append(Gap("dangling", t.id, f"tag names an undefined requirement", where))
+        elif t.id.startswith("ARC-"):
+            if t.id not in seen:
+                gaps.append(Gap("dangling", t.id, "tag names an undefined design statement", where))
         elif t.id not in adrs:
             gaps.append(Gap("dangling", t.id, "tag names an ADR that doesn't exist", where))
         elif t.sub is not None and t.sub not in adrs[t.id].subs:
@@ -394,7 +490,12 @@ def build_model(root: Path) -> Model:
                             f"{t.id} has no sub-decision D{t.sub}", where))
 
     events = load_events(root)
-    model = Model(reqs, adrs, tags, gaps, silicon_cols, events)
+    model = Model(reqs, adrs, tags, gaps, silicon_cols, events, arcs)
+    for a in {a.id: a for a in arcs}.values():
+        for kind in ("impl", "test"):
+            if not model.covered(a.id, kind):
+                gaps.append(Gap(f"no-{kind}", a.id, f"no {kind} tag (and no design-only tag)"))
+    designed = {q.rsplit("-", 1)[0] for a in arcs for q in a.reqs}
     for rel, has_col in silicon_cols.items():
         area = next(_area(r.id) for r in reqs if r.source == rel)
         if not has_col:
@@ -420,13 +521,14 @@ def build_model(root: Path) -> Model:
             elif sub is not None and sub not in adrs[adr].subs:
                 gaps.append(Gap("bad-trace", r.id, f"traces to {adr} D{sub}, which doesn't exist",
                                 r.source))
-        design = model.tags_for(r.id, "design-only")
-        if not model.tags_for(r.id, "impl") and not design:
+        if _area(r.id) in designed and not model.arcs_of(r.id):
+            gaps.append(Gap("req-no-arc", r.id, "no design statement names it", r.source))
+        if not model.covered(r.id, "impl"):
             gaps.append(Gap("no-impl", r.id, "no impl tag (and no design-only tag)"))
-        test_tags = model.tags_for(r.id, "test")
-        if not test_tags and not design:
+        if not model.covered(r.id, "test"):
             gaps.append(Gap("no-test", r.id, "no test tag (and no design-only tag)"))
-        tested_in = {Path(t.path).stem for t in test_tags}
+        tested_in = {Path(t.path).stem for i in [r.id, *(a.id for a in model.arcs_of(r.id))]
+                     for t in model.tags_for(i, "test")}
         for name in r.verified_by:
             if name not in stems:
                 gaps.append(Gap("matrix-drift", r.id,
@@ -498,22 +600,41 @@ def render(model: Model) -> str:
         out.append(f"| {area} | `{reqs[0].source}` | {len(reqs)} | {len(reqs) - bad} | {bad} |")
     out += ["", f"**{len(model.gaps)} gap(s)** in total — see [Gaps](#gaps).", ""]
 
+    def tag_cells(id_: str) -> tuple[str, str]:
+        impl = _fmt_files(model.tags_for(id_, "impl"))
+        impl += _fmt_files(model.tags_for(id_, "design-only"), "design-only: ")
+        return "<br>".join(impl) or "—", "<br>".join(_fmt_files(model.tags_for(id_, "test"))) or "—"
+
+    def status_of(id_: str) -> str:
+        found = sorted({g.kind for g in gaps_by_req.get(id_, [])})
+        return "✅" if not found else "❌ " + ", ".join(found)
+
     for area, reqs in areas.items():
+        with_arcs = any(model.arcs_of(r.id) for r in reqs)      # a column only where a page has them
         out += [f"## {area}", "",
-                "| REQ | Requirement | Traces | Impl | Test | On silicon | Observed by | Status |",
-                "|---|---|---|---|---|---|---|---|"]
+                "| REQ | Requirement | " + ("Design | " if with_arcs else "")
+                + "Traces | Impl | Test | On silicon | Observed by | Status |",
+                "|---|---|---|---|---|---|---|---|" + ("---|" if with_arcs else "")]
         for r in reqs:
-            impl = _fmt_files(model.tags_for(r.id, "impl"))
-            impl += _fmt_files(model.tags_for(r.id, "design-only"), "design-only: ")
-            test = _fmt_files(model.tags_for(r.id, "test"))
+            impl, test = tag_cells(r.id)
+            design = [", ".join(a.id for a in model.arcs_of(r.id)) or "—"] if with_arcs else []
             silicon = "*(no column)*" if r.silicon is None else _md(r.silicon or "—")
             observed = "*(no column)*" if r.observed is None else _md(r.observed or "—")
-            kinds = sorted({g.kind for g in gaps_by_req.get(r.id, [])})
-            status = "✅" if not kinds else "❌ " + ", ".join(kinds)
             out.append(" | ".join([
-                f"| {r.id}", _md(r.short or r.title), _fmt_traces(r.traces) or "—",
-                "<br>".join(impl) or "—", "<br>".join(test) or "—", silicon, observed,
-                f"{status} |"]))
+                f"| {r.id}", _md(r.short or r.title), *design, _fmt_traces(r.traces) or "—",
+                impl, test, silicon, observed, f"{status_of(r.id)} |"]))
+        out.append("")
+
+    by_area: dict[str, list[Arc]] = {}
+    for a in sorted(model.arcs, key=lambda a: a.id):
+        by_area.setdefault(_area(a.id), []).append(a)
+    for area, arcs in by_area.items():
+        out += [f"## {area}", "", f"The binding statements of `{arcs[0].source}`.", "",
+                "| ARC | Statement | Requirements | Impl | Test | Status |", "|---|---|---|---|---|---|"]
+        for a in arcs:
+            impl, test = tag_cells(a.id)
+            out.append(f"| {a.id} | {_md(a.text)} | {', '.join(a.reqs) or '—'} | {impl} | {test} "
+                       f"| {status_of(a.id)} |")
         out.append("")
 
     out += ["## Gaps", ""]
@@ -587,7 +708,7 @@ def main(argv: list[str] | None = None) -> int:
         mark = "GAP " if g in gating else "info"
         where = f" ({g.where})" if g.where else ""
         print(f"{mark} [{g.kind}] {g.id}: {g.detail}{where}")
-    print(f"{len(model.reqs)} requirements, {len(model.tags)} tags, "
+    print(f"{len(model.reqs)} requirements, {len(model.arcs)} design statements, {len(model.tags)} tags, "
           f"{len(model.gaps)} gap(s), {len(gating)} gating")
     if gating:
         rc = 1

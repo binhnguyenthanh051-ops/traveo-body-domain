@@ -15,6 +15,7 @@ that link back to each other. Cheap to adopt, and it turns most "checks" into `g
 | Architecture Decision Record | `ADR-NNNN` (+ optional sub-decision `Dn`) | `docs/architecture/decisions/ADR-NNNN-*.md` |
 | Review finding | `<series><n>` — e.g. `F1` (scheduler), `B1` (boot), `M2-3` | `docs/reviews/*.md` |
 | Requirement (introduce for traceability) | `REQ-<area>-NNN` — e.g. `REQ-BOOT-012`, `REQ-SECOC-004` | `docs/requirements/*.md` |
+| Design statement (new modules) | `ARC-<area>-NNN` — e.g. `ARC-NVM-050`, ends with the `REQ-*` it serves | `docs/architecture/*.md`, see `docs/rules/ArchitectureDocs.md` |
 
 IDs are stable and never reused. A superseded ADR stays on disk (status `superseded`), so its ID
 never dangles.
@@ -37,7 +38,8 @@ Rules:
 - `@impl <ID>` marks code that *implements* a decision/requirement.
 - `@test <ID>` marks a test that *verifies* one.
 - One tag per line; multiple tags = multiple lines. A file/function may carry several.
-- The `<ID>` token matches `ADR-\d{4}( D\d+)?`, `REQ-[A-Z]+-\d{3}`, or a review-finding ID.
+- The `<ID>` token matches `ADR-\d{4}( D\d+)?`, `REQ-[A-Z]+-\d{3}`, `ARC-[A-Z]+-\d{3}`, or a review-finding ID.
+- **Where an area has design statements, tag the `ARC` ID,** not the requirement: it is more exact.
 - Keep the prose after the `:` short — it's a human hint, not parsed.
 
 ## 3. What this makes deterministically checkable (no AI)
@@ -46,7 +48,8 @@ Rules:
   decision with no proof. (Sub-decisions `Dn` can be required individually if you want it strict.)
 - **ADR ↔ impl:** every accepted ADR has ≥1 `@impl` (or is explicitly design-only, tagged
   `@design-only`).
-- **Requirement coverage:** every `REQ-*` has an `@impl` and a `@test`.
+- **Requirement coverage:** every `REQ-*` has an `@impl` and a `@test`, itself or through all its `ARC-*` statements.
+- **Design coverage:** every `ARC-*` names a requirement, and has an `@impl` and a `@test`.
 - **No dangling tags:** every `@impl`/`@test` ID refers to an ID that actually exists on disk.
 - **Traceability matrix:** parse all tags → emit `REQ/ADR → impl files → test files` as a table
   (`docs/traceability.md`, generated, git-ignored or committed as an artifact).
