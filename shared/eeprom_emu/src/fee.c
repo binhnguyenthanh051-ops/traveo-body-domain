@@ -45,6 +45,30 @@ static bool flash_read(fee_t *f, uint32_t addr, uint32_t len)
 
 /* ---- fee_init ---- */
 
+/* Everything of the read job at rest. */
+static void read_job_reset(fee_t *f)
+{
+    f->rd_id        = 0U;
+    f->rd_dst       = NULL;
+    f->rd_size      = 0U;
+    f->rd_phase     = FEE_RD_SLOT_BLANK;
+    f->rd_slot      = 0U;
+    f->rd_low       = f->area.bank_size;
+    f->cur_head_ok  = false;
+    f->cur_valid    = FEE_BLANK;
+    f->cur_decided  = FEE_BLANK;
+    f->cand         = FEE_CAND_NONE;
+    f->cand_entry.block_id = 0U;
+    f->cand_entry.version  = 0U;
+    f->cand_entry.kind     = FEE_KIND_LOST;
+    f->cand_entry.length   = 0U;
+    f->cand_entry.place    = 0U;
+    f->cand_entry.data_crc = 0U;
+    f->cur_entry    = f->cand_entry;
+    f->rd_off       = 0U;
+    f->rd_crc       = FEE_CRC32_INIT;
+}
+
 static bool flash_complete(const hal_flash_if_t *flash)
 {
     return (flash->erase_sector != NULL) && (flash->write != NULL) && (flash->blank_check != NULL) &&
@@ -131,6 +155,7 @@ fee_init_t fee_init(fee_t *f, const fee_area_t *area, const hal_flash_if_t *flas
         for (i = 0U; i < sizeof f->buf; i++) {
             f->buf[i] = 0U;
         }
+        read_job_reset(f);
     }
     return r;
 }
@@ -251,13 +276,14 @@ static void header_copy_done(fee_t *f)
     }
 }
 
-/* A good entry (words 0 to 3), the data of which lies inside the bank where nobody else's data is. */
-static bool entry_data_fits(const fee_t *f, const fee_entry_t *e, uint32_t slot)
+/* @impl ARC-NVM-021 : the data lies after its entry, inside the bank, below the data of all good
+ * entries before it (`low_data`; it starts as the bank size). A kind without data always fits. */
+static bool entry_data_fits(uint32_t low_data, const fee_entry_t *e, uint32_t slot)
 {
     bool ok = true;
     if (e->kind == FEE_KIND_DATA) {
         uint32_t end = (uint32_t)e->place + fee_padded_length(e->length);
-        ok = ((uint32_t)e->place >= (slot + ENTRY_BYTES)) && (end <= f->low_data);
+        ok = ((uint32_t)e->place >= (slot + ENTRY_BYTES)) && (end <= low_data);
     }
     return ok;
 }
@@ -273,7 +299,7 @@ static void judge_entry(fee_t *f)
     for (i = 0U; i < FEE_ENTRY_HEAD_WORDS; i++) {
         words[i] = le32(&f->buf[4U * i]);
     }
-    if (fee_entry_read(words, &e) && entry_data_fits(f, &e, slot)) {
+    if (fee_entry_read(words, &e) && entry_data_fits(f->low_data, &e, slot)) {
         if (e.kind == FEE_KIND_DATA) {
             f->low_data = e.place;
         }
@@ -373,25 +399,256 @@ static void start_step(fee_t *f)
     }
 }
 
+/* ---- the read job (nvm.md 4.1, ARC-NVM-034, 035) ---- */
+
+/* The job ends: the result is final, and Fee is idle again. */
+static void read_finish(fee_t *f, fee_result_t result)
+{
+    f->result = result;
+    f->state  = FEE_IDLE;
+}
+
+/* The data is read to its end and checked: the result is the value, too small a buffer, or lost. */
+static void read_data_end(fee_t *f)
+{
+    if ((f->rd_crc ^ FEE_CRC32_INIT) != f->cand_entry.data_crc) {
+        read_finish(f, FEE_LOST);                   /* ARC-NVM-035: never the older value */
+    } else {
+        f->info.version = f->cand_entry.version;
+        f->info.length  = f->cand_entry.length;
+        read_finish(f, (f->cand_entry.length <= f->rd_size) ? FEE_OK : FEE_TOO_SMALL);
+    }
+}
+
+/* One piece of the data (`n` bytes in the step buffer, at offset rd_off) goes into the CRC and, if the
+ * value fits, into dst. dst is never touched for a value that is too long. */
+static void read_data_piece(fee_t *f, uint32_t n)
+{
+    f->rd_crc = fee_crc32_update(f->rd_crc, f->buf, n);
+    if (f->cand_entry.length <= f->rd_size) {
+        uint32_t i;
+        for (i = 0U; i < n; i++) {
+            if ((f->rd_off + i) < f->cand_entry.length) {
+                f->rd_dst[f->rd_off + i] = f->buf[i];
+            }
+        }
+    }
+    f->rd_off += n;
+    if (f->rd_off >= fee_padded_length(f->cand_entry.length)) {
+        read_data_end(f);
+    } else {
+        f->rd_phase = FEE_RD_DATA_BLANK;
+    }
+}
+
+/* The walk is over: say what the newest complete entry was. Its data is read and checked only now. */
+static void read_walk_end(fee_t *f)
+{
+    switch (f->cand) {
+    case FEE_CAND_DATA:
+        f->rd_off   = 0U;
+        f->rd_crc   = FEE_CRC32_INIT;
+        f->rd_phase = FEE_RD_DATA_BLANK;
+        break;
+    case FEE_CAND_LOST:
+    case FEE_CAND_DAMAGED:
+        read_finish(f, FEE_LOST);
+        break;
+    case FEE_CAND_INVALIDATED:
+    case FEE_CAND_NONE:
+    default:
+        read_finish(f, FEE_NO_DATA);
+        break;
+    }
+}
+
+/* The next entry of the walk, if one still fits between the entries and the lowest data. */
+static void read_slot_next(fee_t *f)
+{
+    f->rd_slot++;
+    if ((HDR_BYTES + ((f->rd_slot + 1U) * ENTRY_BYTES)) > f->rd_low) {
+        read_walk_end(f);
+    } else {
+        f->rd_phase = FEE_RD_SLOT_BLANK;
+    }
+}
+
+/* @impl ARC-NVM-034 : complete = a good VALID or a yes in DECIDED, and DECIDED is not no; the newest one wins */
+/* @impl ARC-NVM-035 : a complete entry of the ID that is damaged becomes the candidate as well, so the result is lost */
+/* The marks of the entry are known: is it complete, whose is it, and does it replace the candidate? */
+static void read_judge_slot(fee_t *f)
+{
+    uint16_t vid = 0U;
+    bool     valid_format = fee_valid_id(f->cur_valid, &vid);
+    bool     valid_good   = valid_format && ((!f->cur_head_ok) || (vid == f->cur_entry.block_id));
+    bool     yes          = (f->cur_decided == FEE_DECIDED_YES);
+    bool     no           = (f->cur_decided == FEE_DECIDED_NO);
+    bool     id_known     = f->cur_head_ok || valid_format;
+    uint16_t id           = f->cur_head_ok ? f->cur_entry.block_id : vid;
+
+    if ((valid_good || yes) && (!no) && id_known && (id == f->rd_id)) {
+        if (!f->cur_head_ok) {
+            f->cand = FEE_CAND_DAMAGED;             /* the ID is known from VALID alone */
+        } else {
+            f->cand_entry = f->cur_entry;
+            if (f->cur_entry.kind == FEE_KIND_DATA) {
+                f->cand = FEE_CAND_DATA;
+            } else if (f->cur_entry.kind == FEE_KIND_LOST) {
+                f->cand = FEE_CAND_LOST;
+            } else {
+                f->cand = FEE_CAND_INVALIDATED;
+            }
+        }
+    }
+    read_slot_next(f);
+}
+
+/* Words 0 to 3 are in the step buffer. They count only when their CRC and fields are good and the data
+ * lies where ARC-NVM-021 allows; then (and only then) the data lowers the limit for the entries after. */
+static void read_judge_head(fee_t *f)
+{
+    uint32_t words[FEE_ENTRY_HEAD_WORDS];
+    uint32_t i;
+    uint32_t slot = HDR_BYTES + (f->rd_slot * ENTRY_BYTES);
+
+    for (i = 0U; i < FEE_ENTRY_HEAD_WORDS; i++) {
+        words[i] = le32(&f->buf[4U * i]);
+    }
+    f->cur_head_ok = fee_entry_read(words, &f->cur_entry) && entry_data_fits(f->rd_low, &f->cur_entry, slot);
+    if (f->cur_head_ok && (f->cur_entry.kind == FEE_KIND_DATA)) {
+        f->rd_low = f->cur_entry.place;
+    }
+}
+
+/* One step of the data: blank check, then read, of up to 32 bytes at the place checked in read_judge_head. */
+static void read_data_step(fee_t *f, uint32_t bank)
+{
+    uint32_t left = fee_padded_length(f->cand_entry.length) - f->rd_off;
+    uint32_t n    = (left < sizeof f->buf) ? left : (uint32_t)sizeof f->buf;
+    uint32_t addr = bank + f->cand_entry.place + f->rd_off;
+
+    if (f->rd_phase == FEE_RD_DATA_BLANK) {
+        int r = flash_blank(f, addr, n);
+        if (r == 1) {
+            uint32_t i;
+            for (i = 0U; i < n; i++) {
+                f->buf[i] = 0xFFU;                  /* erased flash reads as 0xFF; nothing to read */
+            }
+            read_data_piece(f, n);
+        } else if (r == 0) {
+            f->rd_phase = FEE_RD_DATA_READ;
+        } else {
+            read_finish(f, FEE_LOST);
+        }
+    } else if (flash_read(f, addr, n)) {
+        read_data_piece(f, n);
+    } else {
+        read_finish(f, FEE_LOST);                   /* a word that can't be read: damaged */
+    }
+}
+
+/* One flash call per call: a blank check, or a read of at most 32 bytes (ARC-NVM-011). */
+/* @impl ARC-NVM-053 : no index of IDs: a read always searches the entries of the active bank, so a bank
+ * with more than 64 IDs is read just as well */
+/* @impl ARC-NVM-021 : every address comes from the bank, the entry slots, or data checked to lie in the bank */
+static void read_step(fee_t *f)
+{
+    uint32_t bank = f->area.bank_addr[(f->active_bank < 0) ? 0 : f->active_bank];
+    uint32_t slot = bank + HDR_BYTES + (f->rd_slot * ENTRY_BYTES);
+
+    if (f->active_bank < 0) {
+        read_finish(f, FEE_NO_DATA);                /* a new chip: no entry at all, and no flash call */
+    } else {
+        switch (f->rd_phase) {
+        case FEE_RD_SLOT_BLANK:
+            {
+                int r = flash_blank(f, slot, ENTRY_BYTES);
+                if (r == 1) {
+                    read_walk_end(f);               /* the first blank entry ends the entries */
+                } else if (r == 0) {
+                    f->rd_phase = FEE_RD_HEAD_READ;
+                } else {
+                    read_slot_next(f);              /* the call failed: this slot gives nothing */
+                }
+            }
+            break;
+        case FEE_RD_HEAD_READ:
+            f->cur_head_ok = false;
+            f->cur_valid   = FEE_BLANK;
+            f->cur_decided = FEE_BLANK;
+            if (flash_read(f, slot, ENTRY_HEAD_BYTES)) {
+                read_judge_head(f);
+            }
+            f->rd_phase = FEE_RD_VALID_BLANK;
+            break;
+        case FEE_RD_VALID_BLANK:
+            f->rd_phase = (flash_blank(f, slot + ENTRY_HEAD_BYTES, MARK_BYTES) == 0) ?
+                          FEE_RD_VALID_READ : FEE_RD_DECIDED_BLANK;
+            break;
+        case FEE_RD_VALID_READ:
+            if (flash_read(f, slot + ENTRY_HEAD_BYTES, MARK_BYTES)) {
+                f->cur_valid = le32(f->buf);
+            }
+            f->rd_phase = FEE_RD_DECIDED_BLANK;
+            break;
+        case FEE_RD_DECIDED_BLANK:
+            if (flash_blank(f, slot + ENTRY_HEAD_BYTES + MARK_BYTES, MARK_BYTES) == 0) {
+                f->rd_phase = FEE_RD_DECIDED_READ;
+            } else {
+                read_judge_slot(f);
+            }
+            break;
+        case FEE_RD_DECIDED_READ:
+            if (flash_read(f, slot + ENTRY_HEAD_BYTES + MARK_BYTES, MARK_BYTES)) {
+                f->cur_decided = le32(f->buf);
+            }
+            read_judge_slot(f);
+            break;
+        case FEE_RD_DATA_BLANK:
+        case FEE_RD_DATA_READ:
+            read_data_step(f, bank);
+            break;
+        default:
+            read_finish(f, FEE_LOST);
+            break;
+        }
+    }
+}
+
 /* @impl ARC-NVM-011 : at most one flash call per call (a blank check or a read of 32 bytes at most), never an erase or program */
 /* @impl ARC-NVM-013 : FEE_READ_ONLY never erases or programs: fee_main has no such call in this step */
 void fee_main(fee_t *f)
 {
-    if ((f != NULL) && (f->state == FEE_STARTING)) {
-        start_step(f);
+    if (f != NULL) {
+        if (f->state == FEE_STARTING) {
+            start_step(f);
+        } else if (f->state == FEE_BUSY) {
+            read_step(f);
+        } else {
+            /* IDLE, or BROKEN: nothing to do */
+        }
     }
 }
 
-/* ---- the requests: all refused in this step (a request during the start, or in BROKEN, always is) ---- */
+/* ---- the requests ---- */
 
-/* @impl ARC-NVM-013 : a request is refused and changes nothing */
+/* @impl ARC-NVM-010 : one job at a time: a read is accepted only in IDLE (not while starting, not while a job runs, not in BROKEN) */
+/* @impl ARC-NVM-012 : the job ends with a result of Table 4; PENDING until then */
+/* @impl ARC-NVM-015 : fee_info is cleared here and set only by a read that gave a value (or its length) */
 bool fee_read(fee_t *f, uint16_t id, uint8_t *dst, uint16_t size)
 {
-    (void)f;
-    (void)id;
-    (void)dst;
-    (void)size;
-    return false;
+    bool accepted = (f != NULL) && (dst != NULL) && (f->state == FEE_IDLE);
+    if (accepted) {
+        read_job_reset(f);
+        f->rd_id        = id;
+        f->rd_dst       = dst;
+        f->rd_size      = size;
+        f->info.version = 0U;
+        f->info.length  = 0U;
+        f->result       = FEE_PENDING;
+        f->state        = FEE_BUSY;
+    }
+    return accepted;
 }
 
 /* @impl ARC-NVM-013 : a request is refused and changes nothing */

@@ -1,9 +1,10 @@
 /*
  * fee.h — Fee, the flash EEPROM emulation between NvM and the flash (ADR-0028).
  *
- * The types and functions of docs/architecture/nvm.md section 2.2. In this step only the start
- * (section 5.3) works, and only in FEE_READ_ONLY mode: every request is refused. Fee reaches the
- * flash only through hal_flash_if_t (ARC-NVM-002) and includes no vendor header.
+ * The types and functions of docs/architecture/nvm.md section 2.2. In this step the start
+ * (section 5.3) and the read job work, and only in FEE_READ_ONLY mode: fee_write, fee_invalidate
+ * and fee_clear are refused. Fee reaches the flash only through hal_flash_if_t (ARC-NVM-002) and
+ * includes no vendor header.
  *
  * Calling: one task calls fee_main(); the other functions are called from that task too, there is
  * no lock inside. fee_init() touches no flash: the start runs inside fee_main(), in small steps.
@@ -15,6 +16,7 @@
 #include <stdint.h>
 
 #include "hal.h"
+#include "fee_format.h"
 
 typedef enum
 {
@@ -96,6 +98,29 @@ typedef enum
     FEE_PH_DONE
 } fee_phase_t;
 
+/* The steps of a read: the walk through the entries of the active bank, then the data. */
+typedef enum
+{
+    FEE_RD_SLOT_BLANK = 0,      /* blank check of a whole entry */
+    FEE_RD_HEAD_READ,           /* words 0 to 3 */
+    FEE_RD_VALID_BLANK,         /* word 4 */
+    FEE_RD_VALID_READ,
+    FEE_RD_DECIDED_BLANK,       /* word 5 */
+    FEE_RD_DECIDED_READ,
+    FEE_RD_DATA_BLANK,          /* the data of the current value, up to 32 bytes per step */
+    FEE_RD_DATA_READ
+} fee_rd_phase_t;
+
+/* What the newest complete entry of the ID is, as far as the walk has seen. */
+typedef enum
+{
+    FEE_CAND_NONE = 0,          /* no complete entry of this ID */
+    FEE_CAND_DATA,
+    FEE_CAND_LOST,
+    FEE_CAND_INVALIDATED,
+    FEE_CAND_DAMAGED            /* complete, but words 0 to 3 are damaged or impossible */
+} fee_cand_t;
+
 /* The state of one Fee. Treat it as private; `active_bank` and `active_number` may be read
  * (tests, diagnostics). */
 typedef struct
@@ -119,12 +144,34 @@ typedef struct
     uint32_t              entry_count;      /* slots of the active bank passed so far */
     uint32_t              low_data;         /* where the lowest data of good entries begins */
     uint8_t               buf[32U];         /* the step buffer: no read is longer */
+
+    /* the read job */
+    uint16_t              rd_id;
+    uint8_t              *rd_dst;
+    uint16_t              rd_size;
+    fee_rd_phase_t        rd_phase;
+    uint32_t              rd_slot;          /* index of the entry being looked at */
+    uint32_t              rd_low;           /* where the lowest data of good entries before it begins */
+    bool                  cur_head_ok;      /* words 0 to 3 of this entry are good and possible */
+    fee_entry_t           cur_entry;
+    uint32_t              cur_valid;        /* word 4 as read, FEE_BLANK if blank or unreadable */
+    uint32_t              cur_decided;      /* word 5 as read, FEE_BLANK if blank or unreadable */
+    fee_cand_t            cand;
+    fee_entry_t           cand_entry;
+    uint32_t              rd_off;           /* bytes of the data passed so far */
+    uint32_t              rd_crc;           /* the CRC state over them */
 } fee_t;
 
 /* Checks the configuration, touches no flash. On anything but FEE_INIT_OK `f` is not usable. */
 fee_init_t   fee_init(fee_t *f, const fee_area_t *area, const hal_flash_if_t *flash, fee_mode_t mode);
 
-/* The requests. Each returns true if accepted. Until a later step they are all refused. */
+/* The requests. Each returns true if accepted, and changes nothing if it is refused.
+ *
+ * fee_read is accepted in FEE_IDLE with a `dst`: the job runs in fee_main (state FEE_BUSY, result
+ * FEE_PENDING) and ends with one of the results of Table 4. `dst` counts only with FEE_OK; it is
+ * not written at all for FEE_TOO_SMALL, but it may hold part of the data after FEE_LOST. A `size` of
+ * 0 asks for the length of a value without reading it into `dst`.
+ * The other three are refused until a later step. */
 bool         fee_read(fee_t *f, uint16_t id, uint8_t *dst, uint16_t size);
 bool         fee_write(fee_t *f, uint16_t id, uint8_t version, const uint8_t *src, uint16_t length);
 bool         fee_invalidate(fee_t *f, uint16_t id);
