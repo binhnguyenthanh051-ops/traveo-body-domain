@@ -155,6 +155,25 @@ def test_a_removed_label_has_no_labeler():
     assert cr_queue.last_labeler(events, "ready") is None
 
 
+# F-027: the Dispatcher takes `ready` away when it starts the Builder, and the Builder checks after that.
+ACTIONS = "github-actions[bot]"
+TAKEN = [labeled("ready", ACTIONS, "unlabeled", at="2026-11-13T10:30:00Z"), labeled("building", ACTIONS)]
+
+
+def test_ready_taken_by_the_dispatcher_still_counts():
+    assert cr_queue.last_labeler([labeled("ready", OWNER), *TAKEN], "ready") == OWNER
+
+
+@pytest.mark.parametrize("who", [OWNER, BOT])
+def test_ready_taken_away_by_anyone_else_is_withdrawn(who):
+    events = [labeled("ready", OWNER), labeled("ready", who, "unlabeled")]
+    assert cr_queue.last_labeler(events, "ready") is None
+
+
+def test_an_apps_ready_after_the_dispatcher_took_it_does_not_count():
+    assert cr_queue.last_labeler([labeled("ready", OWNER), *TAKEN, labeled("ready", BOT)], "ready") == BOT
+
+
 def test_other_labels_and_events_are_ignored():
     events = [labeled("ready", OWNER), labeled("bug", BOT), {"event": "commented"}]
     assert cr_queue.last_labeler(events, "ready") == OWNER
@@ -239,6 +258,7 @@ LATER, EARLIER = "2026-11-13T11:00:00Z", "2026-11-13T09:00:00Z"
     ([labeled("ready", OWNER)], [edit(None, LATER)], [("(deleted user)", "text")]),
     ([labeled("ready", OWNER), renamed(BOT, LATER)], [], [(BOT, "title")]),
     ([renamed(BOT, EARLIER), labeled("ready", OWNER)], [], []),
+    ([labeled("ready", OWNER), *TAKEN], [edit(BOT, LATER)], [(BOT, "text")]),
     # Re-approving after the edit pins the new text: only edits after the last `ready` count.
     ([labeled("ready", OWNER, at=EARLIER), labeled("ready", OWNER, "unlabeled", at=LATER),
       labeled("ready", OWNER, at="2026-11-13T12:00:00Z")], [edit(BOT, LATER)], []),
@@ -254,7 +274,8 @@ def test_pick_skips_a_cr_whose_text_an_app_edited_after_ready():
     assert skipped == [(1, f"edited after the owner's ready: text by {BOT}")]
 
 
+@pytest.mark.parametrize("events", [[labeled("ready", OWNER)], [labeled("ready", OWNER), *TAKEN]])
 @pytest.mark.parametrize("edits, expected", [([], 0), ([edit(BOT, LATER)], 1)])
-def test_main_text_unchanged_check(edits, expected, capsys):
-    gh = FakeGh([], {43: [labeled("ready", OWNER)]}, edits={43: edits})
+def test_main_text_unchanged_check(events, edits, expected, capsys):
+    gh = FakeGh([], {43: events}, edits={43: edits})
     assert cr_queue.main(["approved", "--owner", OWNER, "--issue", "43"], gh=gh) == expected

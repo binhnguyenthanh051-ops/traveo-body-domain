@@ -74,6 +74,32 @@ def test_a_cr_from_the_list_is_taken_with_ready_from_the_dispatcher(root):  # no
     assert next_cr(FakeGh([cr], ready_by=ACTIONS), root)[0] == 90
 
 
+def as_the_builder_sees_it(cr, taken_by=ACTIONS):
+    """GitHub after the Dispatcher's own decision was applied: `ready` is gone, `building` is there."""
+    def event(kind, name, who, at):
+        return {"event": kind, "label": {"name": name}, "actor": {"login": who}, "created_at": at}
+    events = [event("labeled", "ready", ACTIONS, "2026-12-28T13:14:07Z"),
+              event("unlabeled", "ready", taken_by, "2026-12-28T13:14:44Z"),
+              event("labeled", "building", ACTIONS, "2026-12-28T13:14:44Z")]
+    labels = [l for l in cr["labels"] if l["name"] != "ready"] + [{"name": "building"}]
+    return {**cr, "labels": labels}, lambda args, stdin=None: json.dumps(events)
+
+
+# @test ADR-0026 D12 : the picker and the Builder job agree on the same CR (F-027, first live run)
+def test_a_cr_the_dispatcher_started_passes_the_builders_own_check(root):  # noqa: F811
+    cr = {**item(root), "created_at": "2026-12-26T00:00:00Z"}
+    assert next_cr(FakeGh([cr], ready_by=ACTIONS), root)[0] == cr["number"]
+    started, gh = as_the_builder_sees_it(cr)
+    assert cr_queue.refusal(gh, started, OWNER, root) is None
+
+
+def test_a_started_cr_that_was_edited_or_withdrawn_is_still_refused(root):  # noqa: F811
+    started, gh = as_the_builder_sees_it(item(root))
+    assert "differs" in cr_queue.refusal(gh, {**started, "title": "something else"}, OWNER, root)
+    started, gh = as_the_builder_sees_it(item(root), taken_by="builder-app[bot]")
+    assert "ready was set by None" in cr_queue.refusal(gh, started, OWNER, root)
+
+
 def two_crs(root, **change):  # noqa: F811
     """The list's first CR (changed), then its second, created in the same second."""
     same = {"created_at": "2026-12-26T00:00:00Z"}
