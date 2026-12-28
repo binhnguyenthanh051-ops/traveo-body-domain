@@ -821,15 +821,21 @@ void test_requests_are_refused_while_starting(void)
     assert_clean();
 }
 
-/* @test ARC-NVM-013 : in this CR every request is refused, also in IDLE: nothing can program */
+/* @test ARC-NVM-013 : in IDLE a save, an invalidation and a clear are refused: nothing can program
+ * (the read is accepted from this step on: test_fee_read.c) */
 void test_requests_are_refused_in_idle(void)
 {
     fee_t f;
+    const uint8_t src[4] = { 1U, 2U, 3U, 4U };
     active_bank(BANK0, 3U);
     begin();
     start_with(&f, FEE_READ_ONLY);
     TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
-    expect_all_refused(&f);
+    TEST_ASSERT_FALSE(fee_write(&f, 3U, 1U, src, 4U));
+    TEST_ASSERT_FALSE(fee_invalidate(&f, 3U));
+    TEST_ASSERT_FALSE(fee_clear(&f));
+    TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
+    TEST_ASSERT_EQUAL_INT(FEE_NONE, fee_result(&f));
     assert_clean();
 }
 
