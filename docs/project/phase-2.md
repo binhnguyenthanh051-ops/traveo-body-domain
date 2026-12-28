@@ -79,6 +79,8 @@ This applies to every step that builds a feature: all of them except 1b.
    the repo, the issues and the pull requests until the step is merged, because the agents can read
    all of those. Its **SHA-256 goes into the CR list** (`exam_sha256`), so a reader can check that the
    exam came first. Without it, CI refuses the list.
+   **Not for step 1a** (decided 2026-12-28): its design follows known references and went through three Challenger
+   reports. The list says `none:` with the reason.
 3. I merge that pull request. This approves the design and every CR, and the Builder starts at once.
 4. The Builder and the Inspector run, one CR after the other. I approve each pull request (gate 2).
 5. After the last merge, the exam is turned into tests and run on that commit.
@@ -110,14 +112,16 @@ Builder does not build them.
 - **Every exam failure gets a cause:** *agent* (the requirement was there and the agents missed it)
   or *requirement* (my requirement had a gap).
 - **The Prover runs on the merged 1a code before any exam fix.** Otherwise it cannot be compared with
-  the exam.
+  the exam. Step 1a has no exam, so there the Prover's findings stand alone.
+- **Step 1a has no independent test of the result.** Its tests come from the Builder and are reviewed by the Inspector. Every
+  post about it says so.
 - **Say what the agents could copy from.** For 1a that is `shared/secoc_store`, which already solves
   power loss for one record. 1a is not "from an empty folder".
 - No number goes into a post before it is measured. One run per step is a case, not a statistic.
 
 | Step | Rework rounds | Ready to merge | Referee calls | Exam failures (agent / requirement) | Prover / Attacker | My hours |
 |---|---|---|---|---|---|---|
-| 1a Fee | | | | | n/a | |
+| 1a Fee | | | | n/a, no exam | n/a | |
 | 1b Prover | n/a | n/a | n/a | n/a | | |
 | 2a Task monitoring | | | | | n/a | |
 | 2b Safe state + Attacker | | | | | | |
@@ -158,7 +162,7 @@ Builder does not build them.
 | 2 | Before any agent run: move `password.txt` into a password manager (ADR-0027 section 7). No passphrase on the signing key yet: `sign_image.py` cannot open an encrypted key (ADR-0027 section 8) | 30 min |
 | 3 | The three rules in section 7 → requirements for step 1a | 1 h |
 | 4 | Draft the NVM ADR for step 1a (next free number: ADR-0028), then the Challenger | 1.5 h |
-| 5 | Write the hidden exam for step 1a, record its SHA-256 | 1 to 1.5 h |
+| 5 | ~~Write the hidden exam for step 1a~~ skipped, 2026-12-28 | — |
 
 ---
 
