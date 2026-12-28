@@ -746,7 +746,7 @@ void test_yes_without_header_is_a_trace(void)
     assert_clean();
 }
 
-/* ================= the state, and requests (ARC-NVM-010 as far as this CR, 060) ================= */
+/* ================= the state, and requests (ARC-NVM-060, 062) ================= */
 
 /* @test ARC-NVM-060 : STARTING until the entries are read, then IDLE */
 void test_starting_until_the_entries_are_read(void)
@@ -805,7 +805,7 @@ void test_entries_of_bank1_are_walked(void)
     assert_clean();
 }
 
-/* @test ARC-NVM-010 : a request while the start is running is refused and changes nothing */
+/* @test ARC-NVM-060 : a request while the start is running is refused and changes nothing */
 void test_requests_are_refused_while_starting(void)
 {
     fee_t f;
@@ -821,7 +821,7 @@ void test_requests_are_refused_while_starting(void)
     assert_clean();
 }
 
-/* @test ARC-NVM-010 : in this CR every request is refused, also in IDLE */
+/* @test ARC-NVM-013 : in this CR every request is refused, also in IDLE: nothing can program */
 void test_requests_are_refused_in_idle(void)
 {
     fee_t f;
@@ -992,7 +992,7 @@ void test_fee_reaches_flash_only_through_the_interface(void)
 
 /* ================= the small accessors ================= */
 
-/* @test ARC-NVM-010 : result and info say nothing before a job, and the erase calls are harmless */
+/* @test ARC-NVM-013 : result and info say nothing before a job, and the erase calls are harmless */
 void test_result_info_and_erase_permission_before_any_job(void)
 {
     fee_t f;
