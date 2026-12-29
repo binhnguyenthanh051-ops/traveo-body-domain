@@ -98,7 +98,7 @@ comparison with the last release can show that a frozen block was changed.
 **Rejected:** JSON (no comments, no hex numbers), XML (hard to review), and a struct written by hand (nothing checks it).
 
 ### D10. What a power cut left open is decided once
-*ARC-NVM-060, 061, 066, 067, 070 to 072.*
+*ARC-NVM-060, 061, 066 to 068, 070 to 072.*
 
 **Why:** otherwise a half-written mark could make a value appear, vanish and appear again.
 
@@ -108,12 +108,16 @@ the model). It is never a mix, and *saved* was never reported for the new value.
 **Added 2026-12-28 (F-031):** without an active bank, the entries decide whether there is data, not the marks. Another format is checked
 first, because its entries can't be judged.
 **Rejected:** *any mark that is not blank means data:* one power cut during the first format of a new chip would leave it `BROKEN`.
-**Accepted limits of this rule:** if no bank is active and every entry of both banks is damaged, Fee formats the area and nothing reports
-the loss. That takes many faults at once; one bad word never does it. And two cuts during the first format of a new chip, in `ACTIVE` and
-then in `DECIDED`, can leave both half-written. If they look good at one start and bad at a later one, the state becomes `BROKEN` after
-values were reported as saved (2 of 21 600 runs of the model with words that change at each start; none in the three modes where they don't).
+**Accepted limit of this rule:** if no bank is active and every entry of both banks is damaged, Fee formats the area and nothing reports
+the loss. That takes many faults at once; one bad word never does it.
 
-**Corrected 2026-12-29:** this limit said before that such a chip never held data. That was wrong.
+**Added 2026-12-29, bank 0 with number 1 needs no mark if it has an entry (ARC-NVM-068):** this text accepted before that two cuts during the
+first format of a new chip can end in `BROKEN`, and said that such a chip never held data. That was wrong: if both half-written marks look
+good at one start and bad at a later one, values were already reported as saved.
+**Why:** only a finished format can have number 1 and an entry. In the model, 6 of 64 800 runs with two cuts failed without the rule and
+none with it. With two worn words, a cut `fee_clear` and read-only starts, it was never worse than before.
+**Rejected:** *accept the limit:* it loses saved values, and the format can't be changed after the first release. *The same for every number:*
+a switch copies entries before the bank is active, so there an entry proves nothing.
 
 **Added 2026-12-29 (F-035):** the erase before the first format takes the header's sector last and writes *no* first (ARC-NVM-067).
 **Why:** a cut erase can leave a sector that reads blank but can't be programmed, and the first save then has a failed step. In the
