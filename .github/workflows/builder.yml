@@ -163,7 +163,7 @@ jobs:
           show_full_output: true              # the first run failed with no visible reason
           prompt: ${{ steps.prompt.outputs.text }}
           claude_args: |
-            --max-turns 80
+            --max-turns 200
             --disallowedTools "WebFetch,WebSearch"
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(make test),Bash(make lint),Bash(python -m pytest host_tools:*),Bash(python host_tools/trace_report.py:*),Bash(python host_tools/gen_log_events.py --check),Bash(git status),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git add:*),Bash(git commit:*)"
       - name: Bundle the new commits for the publish job
