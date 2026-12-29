@@ -1516,6 +1516,7 @@ void test_a_failed_blank_check_in_a_save_gives_failed_or_ok_and_the_read_agrees(
 
 static char     g_ctx[96];
 static unsigned g_limit_hits;
+static bool     g_first_whole;                                        /* the first format was not cut at all */
 
 /* The first format, cut at step n, and the start after it cut at step m (m < 0: not cut). The next start
  * is allowed to erase: it ends in IDLE, a save works, and the value is read then and at three later starts.
@@ -1525,11 +1526,14 @@ static unsigned g_limit_hits;
  * half-written (n = 9), the second cut is in the no that ARC-NVM-067 programs before the erase (m = 0), and
  * at one boot ACTIVE and DECIDED look good enough for a save while at a later boot DECIDED reads as no.
  * ARC-NVM-068 does not revive a bank with a no, so that start is BROKEN. This needs the settling of DECIDED
- * of ARC-NVM-070 and 071 (the next step). Which seeds hit it is fixed by the fake. */
+ * of ARC-NVM-070 and 071 (#92 and #95). Which seeds hit it is fixed by the fake.
+ * Owner decision (review of #108, finding 1): accepted for this CR; the test keeps counting exactly these
+ * two cases and must not be weakened. */
 static bool first_format_case(unsigned cfg, unsigned n, int m)
 {
     fee_t f;
     unsigned before = 0U;
+    unsigned first_before;
     bool second_whole = true;
     uint8_t v[5];
     unsigned i;
@@ -1537,9 +1541,11 @@ static bool first_format_case(unsigned cfg, unsigned n, int m)
     (void)snprintf(g_ctx, sizeof g_ctx, "first format: cfg=%u cut n=%u, second cut m=%d", cfg, n, m);
     configure_fake(cfg);
     begin();
+    first_before = wflash_fake_steps();
     wflash_fake_fail_after((int)n);
     new_fee(&f, FEE_READ_WRITE, true);
     run_start(&f);                                                    /* ends, whatever the dead flash answers */
+    g_first_whole = (wflash_fake_steps() - first_before) <= n;
     wflash_fake_power_cycle();
     if (m >= 0) {
         before = wflash_fake_steps();
@@ -1579,14 +1585,17 @@ void test_a_power_cut_at_every_step_of_the_first_format_and_of_the_start_after_i
     unsigned n;
     g_limit_hits = 0U;
     for (cfg = 0U; cfg < CFG_ALL_MODES; cfg++) {
-        for (n = 0U; n <= 12U; n++) {
+        n = 0U;
+        do {
             int m;
             (void)first_format_case(cfg, n, -1);                      /* no second cut */
             for (m = 0; m < 400; m++) {
                 if (first_format_case(cfg, n, m)) { break; }
             }
             TEST_ASSERT_TRUE(m < 400);
-        }
+            n++;
+            TEST_ASSERT_TRUE(n < 200U);
+        } while (!g_first_whole);                                     /* ends on a run that was not cut */
     }
     /* of the 28 modes and seeds, the seeds 7 and 18 of the unstable one (cfg 10 and 21) hit the limit, nothing else */
     TEST_ASSERT_EQUAL_UINT(2U, g_limit_hits);
@@ -1639,7 +1648,7 @@ static bool save_cut_case(unsigned cfg, unsigned n, uint16_t len)
 void test_a_power_cut_at_every_step_of_a_save_leaves_the_old_or_the_new_value(void)
 {
     unsigned cfg;
-    for (cfg = 0U; cfg < 12U; cfg++) {                                /* the 4 modes, then the seeds 1 to 8 */
+    for (cfg = 0U; cfg < CFG_ALL_MODES; cfg++) {                      /* the 4 modes, then the seeds 1 to 24 */
         static const uint16_t lens[3] = { 5U, 40U, 100U };
         unsigned k;
         for (k = 0U; k < 3U; k++) {
