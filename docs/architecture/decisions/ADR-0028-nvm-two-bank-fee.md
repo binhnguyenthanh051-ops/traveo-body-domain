@@ -62,13 +62,17 @@ switch takes longer and needs more RAM. We accept both, and limit the RAM with a
 without an index, by searching the old bank for each ID:* no limit, but every read would have to search too.
 
 ### D6. Jobs in small steps, a read-only mode, and erases on permission
-*ARC-NVM-010 to 016, 020, 109.*
+*ARC-NVM-010 to 016, 020, 022, 109.*
 
 **Why:** an erase can delay the SecOC MACs, and only the application knows when that is harmless. Read-only is a
 mode of the same code, so the bootloader can't have a second, different reader.
 
 **Rejected:** *a call that waits until the value is saved:* simplest to use, but it blocks its task for several flash steps. *A save that
 stays pending until erases are allowed:* it would block every read meanwhile. NvM has a queue for that.
+
+**Added 2026-12-29 (F-033):** a failed blank check ends a read with `FEE_FAILED`.
+**Rejected:** *skipping the place:* the read could return an older value as good, against D3. *`FEE_LOST`:* NvM could then replace good data by
+the default.
 
 ### D7. One contract event shows each finished job
 *ARC-NVM-080.*
@@ -101,7 +105,8 @@ comparison with the last release can show that a frozen block was changed.
 **Accepted limit:** two cuts in a row on the last two words of the same record can still change the value once more (3 of 20 340 runs in
 the model). It is never a mix, and *saved* was never reported for the new value.
 
-**Added 2026-12-28 (F-031):** without an active bank, the entries decide whether there is data, not the marks.
+**Added 2026-12-28 (F-031):** without an active bank, the entries decide whether there is data, not the marks. Another format is checked
+first, because its entries can't be judged.
 **Rejected:** *any mark that is not blank means data:* one power cut during the first format of a new chip would leave it `BROKEN`.
 
 ### D11. The bootloader only reads, and what it reads is frozen
