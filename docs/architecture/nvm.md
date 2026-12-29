@@ -131,8 +131,8 @@ It exists today (`shared/hal/include/hal.h`). Reading erased or half-written fla
   uses the plain `read`. (REQ-NVM-006)
 - **[ARC-NVM-021]** Words 0 to 3 of an entry also count as damaged when the kind is unknown, the length or place is not
   allowed for the kind, or the data does not lie between the entry and the end of the bank, on a word boundary and below the
-  data of all good, complete entries before it. So Fee never reads outside the bank, whatever is in the flash. Only a complete
-  entry (ARC-NVM-034) sets this limit: the data of any other neither damages a later entry nor ends the search. (REQ-NVM-003, REQ-NVM-004,
+  data of all good entries before it. So Fee never reads outside the bank, whatever is in the flash. An entry with *no* in
+  `DECIDED` sets no such limit: its data neither damages a later entry nor ends the search. (REQ-NVM-003, REQ-NVM-004,
   REQ-NVM-006, REQ-NVM-007)
 - **[ARC-NVM-022]** A `blank_check` that returns an error says nothing about the flash: Fee never takes it for *blank* and never
   skips the place. A read then ends with `FEE_FAILED`, a save has a failed step, and a start ends in `BROKEN` and erases or
@@ -299,7 +299,7 @@ switch. That is about 95 million saves over 250 000 erases per bank (from the ma
   the bank first (5.2). (REQ-NVM-003)
 - **[ARC-NVM-043]** If a step fails before `VALID` is good, the entry gets *no* in `DECIDED`. Fee switches the bank and
   tries once more, then reports `FEE_FAILED`. (REQ-NVM-011)
-- **[ARC-NVM-044]** New data ends where the lowest data of all good entries begins, also of those that are not complete. If that
+- **[ARC-NVM-044]** New data ends where the lowest data of all good entries begins, also of those with *no* in `DECIDED`. If that
   place is not blank, Fee programs nothing there and switches the bank. (REQ-NVM-003)
 
 ### 5.2 A bank switch
@@ -409,15 +409,20 @@ appear, vanish and appear again. So the first start after a cut decides once and
 
 - **[ARC-NVM-070]** In writing mode, the start programs *yes* or *no* into a blank `DECIDED` of the last entry and of both
   bank headers, before the first answer. (REQ-NVM-013)
-- **[ARC-NVM-071]** If such a `DECIDED` can't be read, reads as neither *yes* nor *no*, or does not read back as the decision that was
-  just programmed, Fee copies everything into a clean bank before the first answer. If that needs an erase, the start waits until
-  erases are allowed. (REQ-NVM-013)
+- **[ARC-NVM-071]** In writing mode, Fee copies everything into a clean bank before the first answer in two cases: the last entry is
+  not complete (ARC-NVM-034), or such a `DECIDED` can't be read, reads as neither *yes* nor *no*, or does not read back as the
+  decision just programmed. If that needs an erase, the start waits until erases are allowed. If the copy can't be made
+  (ARC-NVM-053, 055), Fee goes on in the active bank with the marks as they read. (REQ-NVM-002, REQ-NVM-013)
 - **[ARC-NVM-072]** In read-only mode nothing is decided or programmed. ARC-NVM-034 applies to the marks as they read at
   this start. (REQ-NVM-016)
 
-**Why only a complete entry sets a limit.** Words 0 to 3 of a cut save can look damaged at one start and good at a later one. While they look
+**Why an entry with *no* sets no limit.** Words 0 to 3 of a cut save can look damaged at one start and good at a later one. While they look
 damaged, the next save puts its data at the same place. If the old entry then set a limit, the new value would overlap it and count as
-damaged, although it was reported as saved. A *no* alone is not enough to rule this out, because a second cut can leave the *no* half-written too.
+damaged, although it was reported as saved.
+
+**Why a clean bank after every cut save.** A half-written entry can look damaged, good or blank at each start, and a second cut can leave its
+*no* half-written too. A new entry behind it could then be hidden or count as damaged, although it was reported as saved. In a clean bank
+nothing half-written is left in front of it. This costs one bank switch for each cut save, and a longer start.
 
 ### 6.3 Tried in a model
 
@@ -432,14 +437,11 @@ from it, and step 1a is scored. It is added when the score is in.
 | One cut, then several starts, half-written words changing at each start | 226 steps × 20 | always the old or the new value, and always the same one |
 | A second cut during the recovery | 20 340 | 20 336 correct. 3 times a value changed once more between the old and the new one, once the first format of a new chip ended in `BROKEN` (solved since by ARC-NVM-068) |
 | Random saves with power cuts, about 11 % of them cut, half-written words changing at each start | 239 490 saves, 26 850 cuts | no saved value lost. With the first version of ARC-NVM-021: a loss in 252 of 4 532 series of up to 60 saves |
+| The same, with cuts also in the starts after a cut, and ARC-NVM-071 as above | 694 013 saves, 259 342 cuts in a start | no saved value lost in 12 832 series |
 | One decayed word, each word in turn | 134 | never a wrong value; at most one block lost, and reported |
 
 **The limit that stays:** two cuts in a row that hit the last two words of the same record, with both words unstable. The
 value is still the old or the new one, never a mix, and *saved* was never reported for the new one.
-
-**A second limit, also after two cuts in a row:** the first in the first word of an entry, the second in its *no*. If the *no* looks good at
-the next start, a new save goes into the entry after it. If the whole cut entry looks blank at a later start, the search ends there, and an
-older value is read although the new one was reported as saved. In a test with the code of #92, 31 of 9 811 such runs were left with all rules.
 
 The model also found two mistakes in the first draft: the scan ran into the data of a full bank (hence the empty entry), and a failed
 step was not repeated on a freshly erased bank.
