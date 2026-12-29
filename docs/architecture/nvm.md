@@ -131,7 +131,8 @@ It exists today (`shared/hal/include/hal.h`). Reading erased or half-written fla
   uses the plain `read`. (REQ-NVM-006)
 - **[ARC-NVM-021]** Words 0 to 3 of an entry also count as damaged when the kind is unknown, the length or place is not
   allowed for the kind, or the data does not lie between the entry and the end of the bank, on a word boundary and below the
-  data of all good entries before it. So Fee never reads outside the bank, whatever is in the flash. (REQ-NVM-004,
+  data of all good entries before it. So Fee never reads outside the bank, whatever is in the flash. An entry with *no* in
+  `DECIDED` sets no such limit: its data neither damages a later entry nor ends the search. (REQ-NVM-003, REQ-NVM-004,
   REQ-NVM-006, REQ-NVM-007)
 - **[ARC-NVM-022]** A `blank_check` that returns an error says nothing about the flash: Fee never takes it for *blank* and never
   skips the place. A read then ends with `FEE_FAILED`, a save has a failed step, and a start ends in `BROKEN` and erases or
@@ -298,8 +299,8 @@ switch. That is about 95 million saves over 250 000 erases per bank (from the ma
   the bank first (5.2). (REQ-NVM-003)
 - **[ARC-NVM-043]** If a step fails before `VALID` is good, the entry gets *no* in `DECIDED`. Fee switches the bank and
   tries once more, then reports `FEE_FAILED`. (REQ-NVM-011)
-- **[ARC-NVM-044]** New data ends where the lowest data of all good entries begins. If that place is not blank, Fee programs
-  nothing there and switches the bank. (REQ-NVM-003)
+- **[ARC-NVM-044]** New data ends where the lowest data of all good entries begins, also of those with *no* in `DECIDED`. If that
+  place is not blank, Fee programs nothing there and switches the bank. (REQ-NVM-003)
 
 ### 5.2 A bank switch
 
@@ -413,6 +414,10 @@ appear, vanish and appear again. So the first start after a cut decides once and
 - **[ARC-NVM-072]** In read-only mode nothing is decided or programmed. ARC-NVM-034 applies to the marks as they read at
   this start. (REQ-NVM-016)
 
+**Why an entry with *no* sets no limit.** Words 0 to 3 of a cut save can look damaged at one start and good at a later one. While they look
+damaged, the next save puts its data at the same place. If the old entry then set a limit, the new value would overlap it and count as
+damaged, although it was reported as saved.
+
 ### 6.3 Tried in a model
 
 The format was tried in a small throwaway Python model, with banks of 96 words and a cut at every erase and program step.
@@ -425,6 +430,7 @@ from it, and step 1a is scored. It is added when the score is in.
 |---|---|---|
 | One cut, then several starts, half-written words changing at each start | 226 steps × 20 | always the old or the new value, and always the same one |
 | A second cut during the recovery | 20 340 | 20 336 correct. 3 times a value changed once more between the old and the new one, once the first format of a new chip ended in `BROKEN` (solved since by ARC-NVM-068) |
+| Random saves with power cuts, about 11 % of them cut, half-written words changing at each start | 239 490 saves, 26 850 cuts | no saved value lost. With the first version of ARC-NVM-021: a loss in 252 of 4 532 series of up to 60 saves |
 | One decayed word, each word in turn | 134 | never a wrong value; at most one block lost, and reported |
 
 **The limit that stays:** two cuts in a row that hit the last two words of the same record, with both words unstable. The

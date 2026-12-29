@@ -125,6 +125,12 @@ Builder's code for #91, each half alone still failed the test with two cuts. In 
 switch, and maybe an erase that is not allowed at that moment.
 **Rejected:** *always erase bank 0 before the first format:* simple, but a blank new chip would then wait for the permission to erase.
 
+**Added 2026-12-29, an entry with *no* sets no limit for later data (F-036, ARC-NVM-021):**
+**Why:** one cut save could later make a value `LOST` that was reported as saved, because its half-written entry looked good again and the
+data of both overlapped. In the model, random saves with cuts lost a value in 252 of 4 532 series, and in none with this rule.
+**Rejected:** *no overlap check at all:* it also protects the reader against forged or damaged entries (D11). *Such an entry doesn't count for
+the place of new data either:* just as safe, but about 5 % more bank switches in the model, because the place of a failed save is often not blank.
+
 ### D11. The bootloader only reads, and what it reads is frozen
 *ARC-NVM-021, 110 to 113.*
 
