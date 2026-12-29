@@ -98,7 +98,7 @@ comparison with the last release can show that a frozen block was changed.
 **Rejected:** JSON (no comments, no hex numbers), XML (hard to review), and a struct written by hand (nothing checks it).
 
 ### D10. What a power cut left open is decided once
-*ARC-NVM-060, 061, 066, 070 to 072.*
+*ARC-NVM-060, 061, 066, 067, 070 to 072.*
 
 **Why:** otherwise a half-written mark could make a value appear, vanish and appear again.
 
@@ -109,8 +109,17 @@ the model). It is never a mix, and *saved* was never reported for the new value.
 first, because its entries can't be judged.
 **Rejected:** *any mark that is not blank means data:* one power cut during the first format of a new chip would leave it `BROKEN`.
 **Accepted limits of this rule:** if no bank is active and every entry of both banks is damaged, Fee formats the area and nothing reports
-the loss. That takes many faults at once; one bad word never does it. And two cuts during the first format of a new chip, with half-written
-words that change at each start, failed once in 12 800 runs of the model. Such a chip never held data.
+the loss. That takes many faults at once; one bad word never does it. And two cuts during the first format of a new chip, in `ACTIVE` and
+then in `DECIDED`, can leave both half-written. If they look good at one start and bad at a later one, the state becomes `BROKEN` after
+values were reported as saved (2 of 21 600 runs of the model with words that change at each start; none in the three modes where they don't).
+
+**Corrected 2026-12-29:** this limit said before that such a chip never held data. That was wrong.
+
+**Added 2026-12-29 (F-035):** the erase before the first format takes the header's sector last and writes *no* first (ARC-NVM-067).
+**Why:** a cut erase can leave a sector that reads blank but can't be programmed, and the first save then has a failed step. In the
+Builder's code for #91, each half alone still failed the test with two cuts. In the model the bank switch rescues that save, but it costs a
+switch, and maybe an erase that is not allowed at that moment.
+**Rejected:** *always erase bank 0 before the first format:* simple, but a blank new chip would then wait for the permission to erase.
 
 ### D11. The bootloader only reads, and what it reads is frozen
 *ARC-NVM-021, 110 to 113.*

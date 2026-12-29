@@ -343,6 +343,9 @@ and everything can be read.
   headers and marks hold. (REQ-NVM-004, REQ-NVM-013)
 - **[ARC-NVM-066]** Without another format (ARC-NVM-062), an active bank or data, Fee formats bank 0 with number 1 in writing mode. If bank 0 is
   not blank, it is erased first, and the start waits until erases are allowed. (REQ-NVM-013, REQ-NVM-017)
+- **[ARC-NVM-067]** For this erase, Fee first programs *no* into `DECIDED` of bank 0 if that word is blank, then erases the
+  sectors, the one with the header last. The *no* waits for the permission too, and the erase goes on if programming it fails.
+  (REQ-NVM-011, REQ-NVM-013)
 - **[ARC-NVM-062]** If the header of either bank has a good CRC but another format, the state is `BROKEN`. In this state
   every request except `fee_clear` is refused, and nothing else erases or programs. This is checked before ARC-NVM-060, 061 and
   066: Fee can't judge the entries of a format it doesn't know. (REQ-NVM-014)
@@ -358,6 +361,10 @@ In read-only mode, Fee never formats: a new chip simply has no data.
 **Why the entries decide, and not the marks.** A power cut while a new chip is formatted leaves a half-written header or mark. That is not a
 trace of data, and the next start must simply format again. Entries are what data leaves behind, and they stay readable when a header is
 damaged.
+
+**Why the header goes last, and the *no* before it.** A cut erase can leave a sector that reads blank but can't be programmed. No start can see
+that. With the header still there, the next start knows that the bank is not finished and erases it again. The *no* covers a half-written
+`ACTIVE`, which could look good at the next start and hide such a sector in an active bank.
 
 **The way out of `BROKEN`.** All data is given up on purpose, so only a person may decide it: the application calls `nvm_clear()`
 from a protected workshop or factory command, never from its normal start. After a power cut during `fee_clear`, the content is
@@ -411,11 +418,16 @@ from it, and step 1a is scored. It is added when the score is in.
 | Case | Runs | Result |
 |---|---|---|
 | One cut, then several starts, half-written words changing at each start | 226 steps × 20 | always the old or the new value, and always the same one |
-| A second cut during the recovery | 20 340 | 20 336 correct. 3 times a value changed once more between the old and the new one, once the first format of a new chip ended in `BROKEN` (no data to lose; `fee_clear` solves it) |
+| A second cut during the recovery | 20 340 | 20 336 correct. 3 times a value changed once more between the old and the new one, once the first format of a new chip ended in `BROKEN` (see below) |
 | One decayed word, each word in turn | 134 | never a wrong value; at most one block lost, and reported |
 
 **The limit that stays:** two cuts in a row that hit the last two words of the same record, with both words unstable. The
 value is still the old or the new one, never a mix, and *saved* was never reported for the new one.
+
+**A second limit, only on a new chip:** two cuts in a row during the first format, one in `ACTIVE` and the next in `DECIDED`. If one of
+them looks good at the next start, Fee uses the bank and saves work. If neither looks good at a later start, the state is `BROKEN`, although
+values were reported as saved. They are still in the flash, but only `fee_clear` leads out. Fee can't see it coming: a half-written word that
+reads good looks like any other.
 
 The model also found two mistakes in the first draft: the scan ran into the data of a full bank (hence the empty entry), and a failed
 step was not repeated on a freshly erased bank.

@@ -13,7 +13,7 @@
 | REQ-NVM | `docs/requirements/nvm.md` | 19 | 3 | 16 |
 | REQ-SECOC | `docs/requirements/secoc.md` | 13 | 13 | 0 |
 
-**123 gap(s)** in total — see [Gaps](#gaps).
+**125 gap(s)** in total — see [Gaps](#gaps).
 
 ## REQ-LOG
 
@@ -50,9 +50,9 @@
 | REQ-NVM-008 | Nothing usable: the default value, if configured, and the result says so | ARC-NVM-101, ARC-NVM-102 | ADR-0028 D12; ADR-0024 D3 | — | — | deferred — slice 2 | n/a — slice 2 | ❌ no-impl, no-test |
 | REQ-NVM-009 | Reads and saves are jobs, one at a time per area | ARC-NVM-010, ARC-NVM-011 | ADR-0028 D6 | — | — | deferred — integration into both nodes, after slice 1 is scored | n/a — host-only in slice 1; at the integration `NVM_JOB` in the first job after the reset (ADR-0028 D7) | ✅ |
 | REQ-NVM-010 | Each node's layout is one TOML file; a tool checks it and generates the C config | ARC-NVM-103, ARC-NVM-104, ARC-NVM-108 | ADR-0028 D9; ADR-0004 | — | — | n/a — a host tool, not target behaviour | structural — the generator refuses a bad layout, and its `--check` runs in CI | ❌ no-impl, no-test |
-| REQ-NVM-011 | A failed save is reported, and the last saved value stays the answer | ARC-NVM-043, ARC-NVM-055, ARC-NVM-057 | ADR-0028 D4 | — | — | deferred — integration into both nodes, after slice 1 is scored | n/a — host-only in slice 1; at the integration `NVM_JOB` with the result *failed* (ADR-0028 D7) | ❌ no-impl, no-test |
+| REQ-NVM-011 | A failed save is reported, and the last saved value stays the answer | ARC-NVM-043, ARC-NVM-055, ARC-NVM-057, ARC-NVM-067 | ADR-0028 D4 | — | — | deferred — integration into both nodes, after slice 1 is scored | n/a — host-only in slice 1; at the integration `NVM_JOB` with the result *failed* (ADR-0028 D7) | ❌ no-impl, no-test |
 | REQ-NVM-012 | A bank switch loses no block, also one this software does not know | ARC-NVM-108, ARC-NVM-050, ARC-NVM-051, ARC-NVM-052, ARC-NVM-053 | ADR-0028 D5 | — | — | deferred — integration into both nodes, after slice 1 is scored | n/a — host-only in slice 1; at the integration `NVM_JOB` in the first job after the reset (ADR-0028 D7) | ❌ no-impl, no-test |
-| REQ-NVM-013 | After a power loss, every start gives the same answer | ARC-NVM-060, ARC-NVM-061, ARC-NVM-066, ARC-NVM-063, ARC-NVM-070, ARC-NVM-071 | ADR-0028 D10 | — | — | deferred — integration into both nodes, after slice 1 is scored | n/a — host-only in slice 1; at the integration `NVM_JOB` in the first job after the reset (ADR-0028 D7) | ❌ no-impl, no-test |
+| REQ-NVM-013 | After a power loss, every start gives the same answer | ARC-NVM-060, ARC-NVM-061, ARC-NVM-066, ARC-NVM-067, ARC-NVM-063, ARC-NVM-070, ARC-NVM-071 | ADR-0028 D10 | — | — | deferred — integration into both nodes, after slice 1 is scored | n/a — host-only in slice 1; at the integration `NVM_JOB` in the first job after the reset (ADR-0028 D7) | ❌ no-impl, no-test |
 | REQ-NVM-014 | The flash format is frozen with the first release | ARC-NVM-030, ARC-NVM-031, ARC-NVM-032, ARC-NVM-033, ARC-NVM-036, ARC-NVM-062, ARC-NVM-110, ARC-NVM-111, ARC-NVM-112 | ADR-0028 D2, D11 | — | — | deferred — integration into both nodes, after slice 1 is scored | structural — a test compares the bytes with a fixed image | ❌ no-impl, no-test |
 | REQ-NVM-015 | Data of another version is recognised, and converted if possible | ARC-NVM-105, ARC-NVM-106 | ADR-0028 D12 | — | — | deferred — slice 2 | n/a — slice 2 | ❌ no-impl, no-test |
 | REQ-NVM-016 | In read-only mode the flash is never changed | ARC-NVM-013, ARC-NVM-072 | ADR-0028 D6, D11 | — | — | deferred — integration into both nodes, after slice 1 is scored | structural — the host fake counts every erase and program call | ✅ |
@@ -125,6 +125,7 @@ The binding statements of `docs/architecture/nvm.md`.
 | ARC-NVM-064 | `fee_clear` erases both banks and formats the area like a new chip. It is accepted in writing mode, in the states `IDLE` and `BROKEN`. It is a job: if erases are not allowed, it ends with `FEE_ERASE_NEEDED` and changes nothing. | REQ-NVM-019 | — | — | ❌ no-impl, no-test |
 | ARC-NVM-065 | Fee never clears an area by itself, whatever it finds. | REQ-NVM-019 | — | — | ❌ no-impl, no-test |
 | ARC-NVM-066 | Without another format (ARC-NVM-062), an active bank or data, Fee formats bank 0 with number 1 in writing mode. If bank 0 is not blank, it is erased first, and the start waits until erases are allowed. | REQ-NVM-013, REQ-NVM-017 | — | — | ❌ no-impl, no-test |
+| ARC-NVM-067 | For this erase, Fee first programs *no* into `DECIDED` of bank 0 if that word is blank, then erases the sectors, the one with the header last. The *no* waits for the permission too, and the erase goes on if programming it fails. | REQ-NVM-011, REQ-NVM-013 | — | — | ❌ no-impl, no-test |
 | ARC-NVM-070 | In writing mode, the start programs *yes* or *no* into a blank `DECIDED` of the last entry and of both bank headers, before the first answer. | REQ-NVM-013 | — | — | ❌ no-impl, no-test |
 | ARC-NVM-071 | If such a `DECIDED` can't be read, Fee copies everything into a clean bank before the first answer. If that needs an erase, the start waits until erases are allowed. | REQ-NVM-013 | — | — | ❌ no-impl, no-test |
 | ARC-NVM-072 | In read-only mode nothing is decided or programmed. ARC-NVM-034 applies to the marks as they read at this start. | REQ-NVM-016 | `shared/eeprom_emu/src/fee.c` | `shared/eeprom_emu/tests/test_fee_start.c` ×2 | ✅ |
@@ -185,6 +186,8 @@ The binding statements of `docs/architecture/nvm.md`.
 - **ARC-NVM-065** · `no-test` · no test tag (and no design-only tag)
 - **ARC-NVM-066** · `no-impl` · no impl tag (and no design-only tag)
 - **ARC-NVM-066** · `no-test` · no test tag (and no design-only tag)
+- **ARC-NVM-067** · `no-impl` · no impl tag (and no design-only tag)
+- **ARC-NVM-067** · `no-test` · no test tag (and no design-only tag)
 - **ARC-NVM-070** · `no-impl` · no impl tag (and no design-only tag)
 - **ARC-NVM-070** · `no-test` · no test tag (and no design-only tag)
 - **ARC-NVM-071** · `no-impl` · no impl tag (and no design-only tag)
