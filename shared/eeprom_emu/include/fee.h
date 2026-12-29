@@ -2,9 +2,11 @@
  * fee.h — Fee, the flash EEPROM emulation between NvM and the flash (ADR-0028).
  *
  * The types and functions of docs/architecture/nvm.md section 2.2. In this step the start
- * (section 5.3) and the read job work, and only in FEE_READ_ONLY mode: fee_write, fee_invalidate
- * and fee_clear are refused. Fee reaches the flash only through hal_flash_if_t (ARC-NVM-002) and
- * includes no vendor header.
+ * (section 5.3), the read job, and in FEE_READ_WRITE mode the first format of a new chip and the
+ * save and invalidate jobs (section 5.1) work. The bank switch, the decisions after a power cut
+ * and fee_clear come in later steps: fee_clear is refused, and a save that does not fit, whose
+ * data place is not blank, or that has a failed step ends with FEE_FAILED at once. Fee reaches the
+ * flash only through hal_flash_if_t (ARC-NVM-002) and includes no vendor header.
  *
  * Calling: one task calls fee_main(); the other functions are called from that task too, there is
  * no lock inside. fee_init() touches no flash: the start runs inside fee_main(), in small steps.
@@ -21,7 +23,7 @@
 typedef enum
 {
     FEE_READ_ONLY  = 0,     /* the bootloader: never erases or programs */
-    FEE_READ_WRITE = 1      /* the application (not built yet: starts like FEE_READ_ONLY) */
+    FEE_READ_WRITE = 1      /* the application: formats a new chip, saves and invalidates */
 } fee_mode_t;
 
 /* Why fee_init refused. Nothing was read or written in any of these cases. */
@@ -81,7 +83,7 @@ typedef struct
     bool     active_mark;   /* ACTIVE was read and good */
     bool     decided_yes;
     bool     decided_no;
-    bool     trace;         /* ACTIVE or DECIDED is not blank, whatever it reads */
+    bool     trace;         /* an entry place has good words 0 to 3 or a good VALID (ARC-NVM-061) */
     uint32_t number;
 } fee_bank_scan_t;
 
@@ -95,8 +97,44 @@ typedef enum
     FEE_PH_DECIDED_READ,
     FEE_PH_ENTRY_BLANK,         /* the walk through the entries of the active bank */
     FEE_PH_ENTRY_READ,
+    FEE_PH_TRACE_BLANK,         /* no active bank: every entry place of both banks, for a trace of data */
+    FEE_PH_TRACE_HEAD,
+    FEE_PH_TRACE_VALID_BLANK,
+    FEE_PH_TRACE_VALID_READ,
+    FEE_PH_BANK_BLANK,          /* writing mode, no data: is bank 0 blank? 32 bytes a step */
+    FEE_PH_ERASE_DECIDED_BLANK, /* bank 0 is erased: first, is DECIDED blank? */
+    FEE_PH_ERASE_NO,            /* the no */
+    FEE_PH_ERASE_SECTOR,        /* one sector a step, the one with the header last */
+    FEE_PH_FORMAT_WRITE,        /* bank 0 gets number 1: one program call a step ... */
+    FEE_PH_FORMAT_VERIFY,       /* ... and its read back */
     FEE_PH_DONE
 } fee_phase_t;
+
+/* What the job in FEE_BUSY is. */
+typedef enum
+{
+    FEE_JOB_NONE = 0,
+    FEE_JOB_READ,
+    FEE_JOB_SAVE                /* a save, or an invalidation: an entry of another kind */
+} fee_job_t;
+
+/* The steps of a save (nvm.md 5.1). */
+typedef enum
+{
+    FEE_WR_PREPARE = 0,         /* where do the entry and the data go, do they fit? No flash call */
+    FEE_WR_PLACE_BLANK,         /* is the place of the data blank? */
+    FEE_WR_PROGRAM,             /* one program call of the current step ... */
+    FEE_WR_VERIFY,              /* ... and its read back */
+    FEE_WR_NO                   /* a step failed before VALID was good: the entry gets no */
+} fee_wr_phase_t;
+
+typedef enum
+{
+    FEE_WS_HEAD = 0,            /* words 0 to 3 */
+    FEE_WS_DATA,
+    FEE_WS_VALID,
+    FEE_WS_DECIDED
+} fee_wr_step_t;
 
 /* The steps of a read: the walk through the entries of the active bank, then the data. */
 typedef enum
@@ -144,6 +182,21 @@ typedef struct
     uint32_t              entry_count;      /* slots of the active bank passed so far */
     uint32_t              low_data;         /* where the lowest data of good entries begins */
     uint8_t               buf[32U];         /* the step buffer: no read is longer */
+    uint8_t               wbuf[32U];        /* what a program call writes; its read back is compared with it */
+
+    /* the first format of a new chip (writing mode) */
+    uint32_t              blank_off;        /* bytes of bank 0 found blank so far */
+    uint32_t              er_index;         /* sectors erased so far */
+    uint8_t               fmt_step;         /* 0 header, 1 READY, 2 ACTIVE, 3 DECIDED yes */
+    bool                  fmt_retry;        /* a failed format was already followed by one erase */
+
+    /* the read back of one program call */
+    uint32_t              vf_addr;
+    uint32_t              vf_len;
+    bool                  vf_read;          /* the blank check is done, the read is next */
+
+    /* the jobs */
+    fee_job_t             job;
 
     /* the read job */
     uint16_t              rd_id;
@@ -160,6 +213,20 @@ typedef struct
     fee_entry_t           cand_entry;
     uint32_t              rd_off;           /* bytes of the data passed so far */
     uint32_t              rd_crc;           /* the CRC state over them */
+
+    /* the save job */
+    uint16_t              wr_id;
+    uint8_t               wr_version;
+    fee_kind_t            wr_kind;
+    const uint8_t        *wr_src;
+    uint16_t              wr_length;
+    fee_wr_phase_t        wr_phase;
+    fee_wr_step_t         wr_step;
+    uint32_t              wr_slot;          /* bytes from the start of the bank to the entry */
+    uint32_t              wr_place;         /* ... to the data */
+    uint32_t              wr_off;           /* bytes of the data programmed so far */
+    uint32_t              wr_head[FEE_ENTRY_HEAD_WORDS];
+    bool                  wr_issued;        /* a program call of this entry was made: its place is used up */
 } fee_t;
 
 /* Checks the configuration, touches no flash. On anything but FEE_INIT_OK `f` is not usable. */
@@ -171,7 +238,10 @@ fee_init_t   fee_init(fee_t *f, const fee_area_t *area, const hal_flash_if_t *fl
  * FEE_PENDING) and ends with one of the results of Table 4. `dst` counts only with FEE_OK; it is
  * not written at all for FEE_TOO_SMALL, but it may hold part of the data after FEE_LOST. A `size` of
  * 0 asks for the length of a value without reading it into `dst`.
- * The other three are refused until a later step. */
+ *
+ * fee_write and fee_invalidate are accepted in FEE_READ_WRITE mode in FEE_IDLE, with 1 to 2048 bytes
+ * and a `src` (fee_write). The result is FEE_OK only after the value is durable, or FEE_FAILED: the old
+ * value is still the answer. fee_clear is refused until a later step. */
 bool         fee_read(fee_t *f, uint16_t id, uint8_t *dst, uint16_t size);
 bool         fee_write(fee_t *f, uint16_t id, uint8_t version, const uint8_t *src, uint16_t length);
 bool         fee_invalidate(fee_t *f, uint16_t id);
