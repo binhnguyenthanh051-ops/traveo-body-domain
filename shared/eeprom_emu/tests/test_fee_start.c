@@ -603,11 +603,27 @@ void test_bank_number_ffffffff_is_invalid(void)
     assert_clean();
 }
 
-/* @test ARC-NVM-063 : with bank number 0 as the only header, there is a trace and no active bank: BROKEN */
-void test_only_header_with_number_0_is_broken(void)
+/* @test ARC-NVM-063 : with bank number 0 as the only header, no bank is active, and with no entry there is no data */
+/* @test ARC-NVM-061 : the marks alone (ARC-NVM-061, changed 2026-12-28) are no trace of data any more */
+void test_only_header_with_number_0_is_no_data(void)
 {
     fee_t f;
     active_bank(BANK0, 0U);
+    begin();
+    start_with(&f, FEE_READ_ONLY);
+    TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
+    TEST_ASSERT_EQUAL_INT32(-1, f.active_bank);
+    assert_clean();
+}
+
+/* @test ARC-NVM-063 : with bank number 0 and a good entry there may be data: BROKEN */
+/* @test ARC-NVM-061 : an entry is the trace of data */
+void test_header_with_number_0_and_an_entry_is_broken(void)
+{
+    fee_t f;
+    const uint8_t d[5] = { 1U, 2U, 3U, 4U, 5U };
+    active_bank(BANK0, 0U);
+    add_data_entry(BANK0, 0U, 3U, 2U, d, 5U, 0x1FF8U);
     begin();
     start_with(&f, FEE_READ_ONLY);
     TEST_ASSERT_EQUAL_INT(FEE_BROKEN, fee_state(&f));
@@ -706,8 +722,8 @@ void test_ready_banks_without_marks_are_a_new_chip(void)
     assert_clean();
 }
 
-/* @test ARC-NVM-061 : two banks with traces but none active: BROKEN, nothing erased */
-void test_two_banks_with_traces_and_none_active_are_broken(void)
+/* @test ARC-NVM-061 : two banks with marks but none active and no entry: no data, whatever the marks hold */
+void test_two_banks_with_marks_and_none_active_have_no_data(void)
 {
     fee_t f;
     bank_with(BANK0, 3U, BSIZE, FEE_READY, FEE_ACTIVE, FEE_BLANK);
@@ -718,31 +734,49 @@ void test_two_banks_with_traces_and_none_active_are_broken(void)
     wflash_fake_decay_word(BANK1 + 28U);
     begin();
     start_with(&f, FEE_READ_ONLY);
-    TEST_ASSERT_EQUAL_INT(FEE_BROKEN, fee_state(&f));
-    expect_all_refused(&f);
+    TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
+    TEST_ASSERT_EQUAL_INT32(-1, f.active_bank);
     assert_clean();
 }
 
-/* @test ARC-NVM-061 : the trace is an ACTIVE that is written but can't be read */
-void test_unreadable_active_mark_is_a_trace(void)
+/* @test ARC-NVM-061 : an ACTIVE that is written but can't be read is no trace of data without an entry */
+void test_unreadable_active_mark_is_no_trace(void)
 {
     fee_t f;
     bank_with(BANK0, 3U, BSIZE, FEE_READY, FEE_ACTIVE, FEE_BLANK);
     wflash_fake_decay_word(BANK0 + 36U);
     begin();
     start_with(&f, FEE_READ_ONLY);
-    TEST_ASSERT_EQUAL_INT(FEE_BROKEN, fee_state(&f));
+    TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
+    TEST_ASSERT_EQUAL_INT32(-1, f.active_bank);
     assert_clean();
 }
 
-/* @test ARC-NVM-061 : a yes in DECIDED with no header at all is a trace as well */
-void test_yes_without_header_is_a_trace(void)
+/* @test ARC-NVM-061 : a yes in DECIDED with no header at all is no trace without an entry */
+void test_yes_without_header_is_no_trace(void)
 {
     fee_t f;
     put_word(BANK1 + 40U, FEE_DECIDED_YES);
     begin();
     start_with(&f, FEE_READ_ONLY);
+    TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
+    TEST_ASSERT_EQUAL_INT32(-1, f.active_bank);
+    assert_clean();
+}
+
+/* @test ARC-NVM-061 : two banks with entries but no active bank: BROKEN, nothing erased */
+void test_two_banks_with_entries_and_none_active_are_broken(void)
+{
+    fee_t f;
+    const uint8_t d[5] = { 1U, 2U, 3U, 4U, 5U };
+    bank_with(BANK0, 3U, BSIZE, FEE_READY, FEE_BLANK, FEE_BLANK);
+    bank_with(BANK1, 4U, BSIZE, FEE_READY, FEE_BLANK, FEE_BLANK);
+    add_data_entry(BANK0, 0U, 3U, 2U, d, 5U, 0x1FF8U);
+    add_data_entry(BANK1, 0U, 4U, 1U, d, 5U, 0x1FF8U);
+    begin();
+    start_with(&f, FEE_READ_ONLY);
     TEST_ASSERT_EQUAL_INT(FEE_BROKEN, fee_state(&f));
+    expect_all_refused(&f);
     assert_clean();
 }
 
@@ -1050,7 +1084,8 @@ int main(void)
     RUN_TEST(test_bank_number_fffffffe_is_used);
     RUN_TEST(test_bank_number_0_is_invalid);
     RUN_TEST(test_bank_number_ffffffff_is_invalid);
-    RUN_TEST(test_only_header_with_number_0_is_broken);
+    RUN_TEST(test_only_header_with_number_0_is_no_data);
+    RUN_TEST(test_header_with_number_0_and_an_entry_is_broken);
     RUN_TEST(test_other_format_in_bank0_is_broken);
     RUN_TEST(test_other_format_in_bank1_is_broken);
     RUN_TEST(test_other_format_is_broken_when_the_other_bank_is_active);
@@ -1058,9 +1093,10 @@ int main(void)
     RUN_TEST(test_damaged_header_is_not_another_format);
     RUN_TEST(test_new_chip_is_idle_without_data);
     RUN_TEST(test_ready_banks_without_marks_are_a_new_chip);
-    RUN_TEST(test_two_banks_with_traces_and_none_active_are_broken);
-    RUN_TEST(test_unreadable_active_mark_is_a_trace);
-    RUN_TEST(test_yes_without_header_is_a_trace);
+    RUN_TEST(test_two_banks_with_marks_and_none_active_have_no_data);
+    RUN_TEST(test_unreadable_active_mark_is_no_trace);
+    RUN_TEST(test_yes_without_header_is_no_trace);
+    RUN_TEST(test_two_banks_with_entries_and_none_active_are_broken);
     RUN_TEST(test_starting_until_the_entries_are_read);
     RUN_TEST(test_a_damaged_entry_does_not_hide_the_next);
     RUN_TEST(test_entries_of_bank1_are_walked);

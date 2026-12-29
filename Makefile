@@ -171,6 +171,9 @@ FEE_START_TEST   := shared/eeprom_emu/tests/test_fee_start.c
 # Fee: the read job (ADR-0028 D3, D5, D6, D11): the same sources, its own tests.
 FEE_READ_TEST    := shared/eeprom_emu/tests/test_fee_read.c
 
+# Fee: the writing mode (ADR-0028 D2, D3, D4, D6, D10): the first format, a save, an invalidation.
+FEE_WRITE_TEST   := shared/eeprom_emu/tests/test_fee_write.c
+
 BODYCTL_SRC  := node_a_gateway/app/logic/src/bodyctl.c
 BODYCTL_TEST := node_a_gateway/app/logic/tests/test_bodyctl.c
 
@@ -187,7 +190,7 @@ REPROG_TEST  := node_a_gateway/app/logic/tests/test_reprogram.c
         test_crypto_msg test_ipc_mailbox test_crypto_dispatch test_crypto_keystore \
         test_crypto_verify test_crypto_error test_crypto_mac test_prot_region \
         test_secoc test_secoc_freshness test_secoc_resync test_freshness_store \
-        test_secoc_store test_wflash_fake test_secoc_rx test_log test_fee_format test_fee_start test_fee_read clean lint
+        test_secoc_store test_wflash_fake test_secoc_rx test_log test_fee_format test_fee_start test_fee_read test_fee_write clean lint
 
 test: test_messages test_scheduler test_boot test_boot_secure test_bodyctl test_reprogram \
       test_isotp test_uds_session test_uds_security_access test_uds_download \
@@ -196,7 +199,7 @@ test: test_messages test_scheduler test_boot test_boot_secure test_bodyctl test_
       test_crypto_verify test_crypto_error test_crypto_mac test_prot_region \
       test_secoc test_secoc_freshness test_secoc_resync test_freshness_store \
       test_secoc_store test_wflash_fake test_secoc_rx test_log test_fee_format test_fee_start \
-      test_fee_read
+      test_fee_read test_fee_write
 
 test_messages: $(BUILD)/test_messages
 	@echo "== messages =="
@@ -318,6 +321,10 @@ test_fee_read: $(BUILD)/test_fee_read
 	@echo "== fee read (the read job in read-only mode / ADR-0028) =="
 	@$(BUILD)/test_fee_read
 
+test_fee_write: $(BUILD)/test_fee_write
+	@echo "== fee write (the writing mode: format, save, invalidate / ADR-0028) =="
+	@$(BUILD)/test_fee_write
+
 test_prot_region: $(BUILD)/test_prot_region
 	@echo "== prot_region (SMPU/PPU geometry / M4 Seam 5) =="
 	@$(BUILD)/test_prot_region
@@ -383,6 +390,9 @@ $(BUILD)/test_fee_start: $(FEE_START_SRC) $(FEE_START_TEST) $(UNITY_SRC) | $(BUI
 
 $(BUILD)/test_fee_read: $(FEE_START_SRC) $(FEE_READ_TEST) $(UNITY_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) $(UNITY_INC) $(FEE_START_INC) $(UNITY_SRC) $(FEE_START_SRC) $(FEE_READ_TEST) -o $@
+
+$(BUILD)/test_fee_write: $(FEE_START_SRC) $(FEE_WRITE_TEST) $(UNITY_SRC) | $(BUILD)
+	$(CC) $(CFLAGS) $(UNITY_INC) $(FEE_START_INC) $(UNITY_SRC) $(FEE_START_SRC) $(FEE_WRITE_TEST) -o $@
 
 $(BUILD)/test_prot_region: $(PROT_SRC) $(PROT_TEST) $(UNITY_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) $(UNITY_INC) $(PROT_INC) $(UNITY_SRC) $(PROT_SRC) $(PROT_TEST) -o $@
