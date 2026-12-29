@@ -131,6 +131,14 @@ data of both overlapped. In the model, random saves with cuts lost a value in 25
 **Rejected:** *no overlap check at all:* it also protects the reader against forged or damaged entries (D11). *Such an entry doesn't count for
 the place of new data either:* just as safe, but about 5 % more bank switches in the model, because the place of a failed save is often not blank.
 
+**Changed later on 2026-12-29 (F-038), only a complete entry sets a limit, and ARC-NVM-071 names every unsettled `DECIDED`:**
+**Why:** a second cut, in the start that programs the *no*, leaves the *no* half-written. The code of #92 went on when `DECIDED` was readable but
+neither *yes* nor *no*, or did not take the decision. With two cuts, a new save and five later starts, 297 of 9 811 runs lost the new value or
+gave an older one. With the new limit rule 84, and none of them `LOST`. In 53 of these ARC-NVM-071 applies before the save.
+**Accepted limit:** the other 31. The cut entry looks blank at a later start and hides the entry after it.
+**Rejected:** *keep two blank entries, and end the search only at two:* it should remove most of this limit, for 24 bytes per bank (tried in the model only). It changes the
+layout, the search and the finished CRs, for two cuts in a row at exactly two steps.
+
 ### D11. The bootloader only reads, and what it reads is frozen
 *ARC-NVM-021, 110 to 113.*
 
