@@ -92,17 +92,22 @@ what = """
 The writing mode: a new chip is formatted, and `fee_write` and `fee_invalidate` append an entry (`docs/architecture/nvm.md`,
 section 5.1). The bank switch is the CR after next: until then a save that does not fit, whose data place is not
 blank, or that has a failed step ends with `FEE_FAILED` at once (`test_interim_*`).
-Builds ARC-NVM-011, ARC-NVM-032, ARC-NVM-040, ARC-NVM-041, ARC-NVM-042, ARC-NVM-043, ARC-NVM-044, ARC-NVM-014, ARC-NVM-016, ARC-NVM-061, ARC-NVM-066. Tag the code and the tests with these IDs
+Builds ARC-NVM-011, ARC-NVM-032, ARC-NVM-040, ARC-NVM-041, ARC-NVM-042, ARC-NVM-043, ARC-NVM-044, ARC-NVM-014, ARC-NVM-016, ARC-NVM-022, ARC-NVM-061, ARC-NVM-062, ARC-NVM-066. Tag the code and the tests with these IDs
 (`docs/traceability-convention.md`).
 The start changes in both modes: the entries decide whether an area without an active bank holds data (ARC-NVM-061, changed on
-2026-12-28). Tests of `fee-start` that expect `BROKEN` because of a mark alone are replaced."""
-decisions = ["D2", "D3", "D4", "D6"]
-requirements = ["REQ-NVM-001", "REQ-NVM-002", "REQ-NVM-003", "REQ-NVM-009", "REQ-NVM-011"]
+2026-12-28). Tests of `fee-start` that expect `BROKEN` because of a mark alone are replaced.
+The start and the read job of `fee-start` and `fee-read` skip a place whose blank check fails. That changes too (ARC-NVM-022)."""
+decisions = ["D2", "D3", "D4", "D6", "D10"]
+requirements = ["REQ-NVM-001", "REQ-NVM-002", "REQ-NVM-003", "REQ-NVM-004", "REQ-NVM-009", "REQ-NVM-011", "REQ-NVM-013", "REQ-NVM-014", "REQ-NVM-017"]
 level = "host"
 criteria = [
   "On a blank flash the start formats bank 0 with number 1, without an erase. Without an active bank, but with a good entry or a good `VALID` in either bank, it changes nothing and the state is `BROKEN`.",
   "Power cut at every step of the first format, in every mode of the fake, then once more at every step of the start after it: the next start with erases allowed ends in `IDLE`, and a save and a read work.",
   "Without an active bank and without a readable entry, whatever the headers and marks hold: if bank 0 is not blank, the state stays `STARTING` and `fee_erase_due` is true until erases are allowed; then bank 0 is erased and formatted.",
+  "A header copy with a good CRC but another format, in either bank, with no active bank and no readable entry: the state is `BROKEN` and nothing is erased or programmed, also with erases allowed.",
+  "`blank_check` returns an error once, at each of its calls during a read in turn: the read ends with `FEE_FAILED`, never with an older value, `FEE_NO_DATA` or `FEE_LOST`, and the same read asked again gives the current value.",
+  "`blank_check` returns an error once, at each of its calls during a start in turn, in both modes: the state is `BROKEN` and nothing is erased or programmed after the error; after a reset everything is read as before.",
+  "`blank_check` returns an error once, at each of its calls during a save in turn: the save ends with `FEE_FAILED` or `FEE_OK`, and a read then gives the last saved value or the new one accordingly.",
   "After a save that ends with `FEE_OK`, a read returns the new value, version and length, also after a reset; other IDs are unchanged.",
   "A save makes no erase call and never programs a word outside its own entry and data.",
   "The order is words 0 to 3, data, `VALID`, `DECIDED`, and each of them is read back before the next is programmed.",

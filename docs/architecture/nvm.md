@@ -64,7 +64,7 @@ bool             nvm_clear(void);         /* erases everything: workshop or fact
 | `NVM_OTHER_VERSION` | another version, and no conversion for it | none, flash unchanged |
 | `NVM_LOST` | it was saved once, but is damaged now, and has no default | none |
 | `NVM_NO_DATA` | never saved, and has no default | none |
-| `NVM_FAILED` | not saved: the old value is still the answer | the old one |
+| `NVM_FAILED` | not saved: the old value is still the answer. For a read: the flash could not be checked, ask again | the old one; none for a read |
 
 - **[ARC-NVM-101]** NvM uses the default only when a block has no data or is lost. The result says so, and the flash is not
   changed. (REQ-NVM-008)
@@ -107,7 +107,7 @@ bool         fee_erase_due(const fee_t *f); /* the other bank is not ready yet *
 | `FEE_NO_DATA` | never saved, or invalidated | — |
 | `FEE_LOST` | saved once, damaged now | — |
 | `FEE_TOO_SMALL` | the value is longer than `size`; `fee_info` says how long. `dst` is not written | — |
-| `FEE_FAILED` | — | not saved: the old value is still the answer |
+| `FEE_FAILED` | a blank check failed, so nothing is known about the value. Ask again | not saved: the old value is still the answer |
 | `FEE_ERASE_NEEDED` | — | not saved, because it needs an erase and none is allowed now. Try again when it is |
 
 - **[ARC-NVM-010]** Fee runs one job at a time: a read, a save, an invalidation or a clear. A request during a job, or before the
@@ -133,6 +133,12 @@ It exists today (`shared/hal/include/hal.h`). Reading erased or half-written fla
   allowed for the kind, or the data does not lie between the entry and the end of the bank, on a word boundary and below the
   data of all good entries before it. So Fee never reads outside the bank, whatever is in the flash. (REQ-NVM-004,
   REQ-NVM-006, REQ-NVM-007)
+- **[ARC-NVM-022]** A `blank_check` that returns an error says nothing about the flash: Fee never takes it for *blank* and never
+  skips the place. A read then ends with `FEE_FAILED`, a save has a failed step, and a start ends in `BROKEN` and erases or
+  programs nothing more. An error of `read_checked` counts as a damaged word. (REQ-NVM-002, REQ-NVM-004)
+
+**Why a read fails and is not `FEE_LOST`.** The value may be perfectly good. NvM may use the default for a lost block, and would then
+replace good data by it. Skipping the place would be worse: the read could return an older value as `FEE_OK`.
 
 ## 3. Using it
 
@@ -335,10 +341,11 @@ and everything can be read.
 - **[ARC-NVM-061]** Without an active bank, Fee looks at every entry place of both banks. If one of them has good words 0 to
   3 or a good `VALID`, there may be data: the state is `BROKEN` and nothing is erased. Otherwise there is none, whatever the
   headers and marks hold. (REQ-NVM-004, REQ-NVM-013)
-- **[ARC-NVM-066]** Without an active bank and without data, Fee formats bank 0 with number 1 in writing mode. If bank 0 is
+- **[ARC-NVM-066]** Without another format (ARC-NVM-062), an active bank or data, Fee formats bank 0 with number 1 in writing mode. If bank 0 is
   not blank, it is erased first, and the start waits until erases are allowed. (REQ-NVM-013, REQ-NVM-017)
 - **[ARC-NVM-062]** If the header of either bank has a good CRC but another format, the state is `BROKEN`. In this state
-  every request except `fee_clear` is refused, and nothing else erases or programs. (REQ-NVM-014)
+  every request except `fee_clear` is refused, and nothing else erases or programs. This is checked before ARC-NVM-060, 061 and
+  066: Fee can't judge the entries of a format it doesn't know. (REQ-NVM-014)
 - **[ARC-NVM-063]** Bank numbers go from 1 to `0xFFFF_FFFE`. A header with another number is not valid. In the last bank a
   save that doesn't fit ends with `FEE_FAILED`. (REQ-NVM-013)
 - **[ARC-NVM-064]** `fee_clear` erases both banks and formats the area like a new chip. It is accepted in writing mode, in
