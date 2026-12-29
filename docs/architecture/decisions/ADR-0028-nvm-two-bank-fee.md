@@ -108,6 +108,9 @@ the model). It is never a mix, and *saved* was never reported for the new value.
 **Added 2026-12-28 (F-031):** without an active bank, the entries decide whether there is data, not the marks. Another format is checked
 first, because its entries can't be judged.
 **Rejected:** *any mark that is not blank means data:* one power cut during the first format of a new chip would leave it `BROKEN`.
+**Accepted limits of this rule:** if no bank is active and every entry of both banks is damaged, Fee formats the area and nothing reports
+the loss. That takes many faults at once; one bad word never does it. And two cuts during the first format of a new chip, with half-written
+words that change at each start, failed once in 12 800 runs of the model. Such a chip never held data.
 
 ### D11. The bootloader only reads, and what it reads is frozen
 *ARC-NVM-021, 110 to 113.*
