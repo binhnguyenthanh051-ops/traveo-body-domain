@@ -56,7 +56,7 @@ activity** in it. Then the 01:00 tick stops, and so do its status lines on #42.
   Re-check the current terms if the plan changes.
 - **Rate limit:** the agent jobs and your own Claude sessions share one plan limit (observed
   2026-11-14: weekly at 97 % after a week of building the pipeline). What bounds the agents:
-  `--max-turns` 80 (Builder), 60 (Inspector), 40 (Challenger); one CR at a time;
+  `--max-turns` 200 (Builder), 60 (Inspector), 40 (Challenger); one CR at a time;
   no `ready` CR means no agent run. Near the limit: don't set `ready`, or pause.
 - **When the limit is hit:** the agent job fails, and the Dispatcher routes it to
   `waiting-for-me` (rows 10, 10b, 17), so it shows as a referee call, never as silence. A
