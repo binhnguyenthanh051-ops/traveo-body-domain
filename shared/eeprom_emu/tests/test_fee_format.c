@@ -364,9 +364,44 @@ void test_build_rejects_bad_arguments(void)
     TEST_ASSERT_FALSE(fee_header_build(7U, 0x2000U, NULL));
 }
 
+/* @test ARC-NVM-050 : an entry built from the CRC of its data has the same words as one built from the data */
+/* @test ARC-NVM-050 : and the same rules: a bad length, place or kind builds nothing; a kind without data ignores the CRC */
+void test_build_with_a_known_crc_gives_the_same_words(void)
+{
+    uint32_t a[4];
+    uint32_t b[4] = { 0x11111111U, 0x22222222U, 0x33333333U, 0x44444444U };
+    fee_entry_t e;
+    e.block_id = 3U; e.version = 2U; e.kind = FEE_KIND_DATA; e.length = 5U; e.place = 0x1FF8U; e.data_crc = 0U;
+    TEST_ASSERT_TRUE(fee_entry_build(&e, EX_DATA, a));
+    TEST_ASSERT_TRUE(fee_entry_build_crc(&e, a[2], b));
+    TEST_ASSERT_EQUAL_HEX32_ARRAY(a, b, 4U);
+    TEST_ASSERT_EQUAL_HEX32(le_word(EX_ENTRY_DATA, 2U), b[2]);          /* the example of the page */
+    TEST_ASSERT_EQUAL_HEX32(le_word(EX_ENTRY_DATA, 3U), b[3]);
+    e.kind = FEE_KIND_LOST; e.length = 0U; e.place = 0U; e.block_id = 4U; e.version = 1U;
+    TEST_ASSERT_TRUE(fee_entry_build_crc(&e, 0x12345678U, b));          /* no data: the CRC is ignored */
+    TEST_ASSERT_EQUAL_HEX32(le_word(EX_ENTRY_LOST, 0U), b[0]);
+    TEST_ASSERT_EQUAL_HEX32(le_word(EX_ENTRY_LOST, 1U), b[1]);
+    TEST_ASSERT_EQUAL_HEX32(0U, b[2]);
+    TEST_ASSERT_EQUAL_HEX32(le_word(EX_ENTRY_LOST, 3U), b[3]);
+    b[0] = 0x11111111U;
+    e.kind = FEE_KIND_DATA; e.length = 0U; e.place = 0x1000U;
+    TEST_ASSERT_FALSE(fee_entry_build_crc(&e, 1U, b));
+    e.length = 2049U;
+    TEST_ASSERT_FALSE(fee_entry_build_crc(&e, 1U, b));
+    e.length = 4U; e.place = 0x1002U;
+    TEST_ASSERT_FALSE(fee_entry_build_crc(&e, 1U, b));
+    e.place = 0x1000U; e.kind = (fee_kind_t)0;
+    TEST_ASSERT_FALSE(fee_entry_build_crc(&e, 1U, b));
+    e.kind = FEE_KIND_DATA;
+    TEST_ASSERT_FALSE(fee_entry_build_crc(&e, 1U, NULL));
+    TEST_ASSERT_FALSE(fee_entry_build_crc(NULL, 1U, b));
+    TEST_ASSERT_EQUAL_HEX32(0x11111111U, b[0]);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_build_with_a_known_crc_gives_the_same_words);
     RUN_TEST(test_crc32_check_value);
     RUN_TEST(test_header_is_the_example);
     RUN_TEST(test_header_marks);

@@ -8,8 +8,16 @@
  * ACTIVE and DECIDED of each bank, then picks the active bank and walks its entries (words 0 to 3,
  * VALID and DECIDED of each). Without an active bank the entries decide whether there is data. In
  * writing mode the start then programs yes or no into a blank DECIDED of the last entry and of the
- * bank headers, and a chip without data is formatted, after an erase if bank 0 is not blank. In
- * read-only mode nothing is decided, erased or programmed.
+ * bank headers, and a chip without data is formatted, after an erase if bank 0 is not blank. The
+ * start of the writing mode ends by looking at the other bank: is READY good and all else blank?
+ * In read-only mode nothing is decided, erased or programmed.
+ *
+ * A save that does not fit, or whose data place is not blank, switches the bank first (nvm.md 5.2):
+ * the target is erased if it is not ready (and only while erases are allowed), gets its header, a
+ * copy of the newest value of every ID of the index (read twice, to check its CRC before it is
+ * copied), and last ACTIVE and DECIDED. The old bank is not touched. The save then goes on in the
+ * new bank. A step that fails in the switch ends the save with FEE_FAILED, and the old bank stays
+ * active: the second try is a later step.
  */
 #include <stddef.h>
 
@@ -126,6 +134,62 @@ static void read_job_reset(fee_t *f)
     f->cur_entry    = f->cand_entry;
     f->rd_off       = 0U;
     f->rd_crc       = FEE_CRC32_INIT;
+}
+
+/* ---- the index of IDs (ARC-NVM-053) ---- */
+
+static void index_reset(fee_t *f)
+{
+    uint32_t i;
+    for (i = 0U; i < FEE_INDEX_MAX; i++) {
+        f->ix_id[i]   = 0U;
+        f->ix_slot[i] = 0U;
+        f->ix_len[i]  = 0U;
+        f->ix_kind[i] = (uint8_t)FEE_CAND_NONE;
+    }
+    for (i = 0U; i < FEE_INDEX_MAX; i++) {
+        f->ix_conv[i] = false;
+    }
+    f->ix_count = 0U;
+    f->ix_over  = false;
+}
+
+/* @impl ARC-NVM-053 : the index holds 64 IDs; a 65th sets ix_over, and no switch starts after that (a read never uses the index) */
+/* The entry in slot `slot` of the active bank is the newest complete entry of `id`. */
+static void index_note(fee_t *f, uint16_t id, uint32_t slot, fee_cand_t kind, uint32_t padded_len)
+{
+    uint32_t i;
+    uint32_t pos = FEE_INDEX_MAX;
+    for (i = 0U; (i < (uint32_t)f->ix_count) && (pos == FEE_INDEX_MAX); i++) {
+        if (f->ix_id[i] == id) {
+            pos = i;
+        }
+    }
+    if ((pos == FEE_INDEX_MAX) && ((uint32_t)f->ix_count < FEE_INDEX_MAX)) {
+        pos = (uint32_t)f->ix_count;
+        f->ix_id[pos] = id;
+        f->ix_count++;
+    }
+    if (pos == FEE_INDEX_MAX) {
+        f->ix_over = true;
+    } else {
+        f->ix_slot[pos] = (uint16_t)slot;
+        f->ix_len[pos]  = (uint16_t)padded_len;
+        f->ix_kind[pos] = (uint8_t)kind;
+    }
+}
+
+static fee_cand_t cand_of_kind(fee_kind_t kind)
+{
+    fee_cand_t c = FEE_CAND_INVALIDATED;
+    if (kind == FEE_KIND_DATA) {
+        c = FEE_CAND_DATA;
+    } else if (kind == FEE_KIND_LOST) {
+        c = FEE_CAND_LOST;
+    } else {
+        /* invalidated */
+    }
+    return c;
 }
 
 static bool flash_complete(const hal_flash_if_t *flash)
@@ -245,7 +309,31 @@ fee_init_t fee_init(fee_t *f, const fee_area_t *area, const hal_flash_if_t *flas
         f->wr_issued  = false;
         for (i = 0U; i < FEE_ENTRY_HEAD_WORDS; i++) {
             f->wr_head[i] = 0U;
+            f->sw_head[i] = 0U;
         }
+        f->wr_switched = false;
+        index_reset(f);
+        f->other_ready  = false;
+        f->rs_off       = 0U;
+        f->rs_read      = false;
+        f->sw_phase     = FEE_SW_ERASE_DECIDED_BLANK;
+        f->sw_step      = FEE_SWS_READY;
+        f->sw_target    = 1U;
+        f->sw_touched   = false;
+        f->sw_i         = 0U;
+        f->sw_slots     = 0U;
+        f->sw_low       = area->bank_size;
+        f->sw_er_index  = 0U;
+        f->sw_entry.block_id = 0U;
+        f->sw_entry.version  = 0U;
+        f->sw_entry.kind     = FEE_KIND_LOST;
+        f->sw_entry.length   = 0U;
+        f->sw_entry.place    = 0U;
+        f->sw_entry.data_crc = 0U;
+        f->sw_src_place = 0U;
+        f->sw_src_crc   = 0U;
+        f->sw_off       = 0U;
+        f->sw_crc       = FEE_CRC32_INIT;
         read_job_reset(f);
     }
     return r;
@@ -289,6 +377,79 @@ static void start_done(fee_t *f, fee_state_t state)
 {
     f->state = state;
     f->phase = FEE_PH_DONE;
+}
+
+/* @impl ARC-NVM-016 : in writing mode the start ends by looking at the bank that is not active: is it ready for a switch?
+ * (Read-only never erases, so it never asks.) Until then fee_erase_due is false: nothing is known yet. */
+static void start_idle(fee_t *f)
+{
+    if ((f->mode == FEE_READ_WRITE) && (f->active_bank >= 0)) {
+        f->other_ready = false;
+        f->rs_off      = 0U;
+        f->rs_read     = false;
+        f->phase       = FEE_PH_OTHER_READY;
+    } else {
+        start_done(f, FEE_IDLE);
+    }
+}
+
+/* One step of a scan of a bank that is not active: READY good, every other word blank (ARC-NVM-054). The header copies
+ * and the words before READY first, then READY (blank check, then read), then the rest of the bank, 32 bytes a step.
+ * A blank check that fails says nothing (ARC-NVM-022), a word that is not blank or not READY is "not ready". */
+/* @impl ARC-NVM-054 : a bank is used as the target without an erase only if READY is good and every other word is blank */
+static fee_rs_t ready_scan_step(fee_t *f, uint32_t bank_index)
+{
+    uint32_t base = f->area.bank_addr[bank_index];
+    fee_rs_t res  = FEE_RS_PENDING;
+
+    if (f->rs_off == HDR_READY_OFFSET) {
+        if (!f->rs_read) {
+            int r = flash_blank(f, base + HDR_READY_OFFSET, MARK_BYTES);
+            if (r < 0) {
+                res = FEE_RS_ERROR;
+            } else if (r == 1) {
+                res = FEE_RS_NOT_READY;         /* READY is missing */
+            } else {
+                f->rs_read = true;
+            }
+        } else if (flash_read(f, base + HDR_READY_OFFSET, MARK_BYTES) && (le32(f->buf) == FEE_READY)) {
+            f->rs_read = false;
+            f->rs_off += MARK_BYTES;
+        } else {
+            res = FEE_RS_NOT_READY;             /* a word that is not READY, or can't be read */
+        }
+    } else {
+        uint32_t end  = (f->rs_off < HDR_READY_OFFSET) ? HDR_READY_OFFSET : f->area.bank_size;
+        uint32_t left = end - f->rs_off;
+        uint32_t n    = (left < (uint32_t)sizeof f->buf) ? left : (uint32_t)sizeof f->buf;
+        int      r    = flash_blank(f, base + f->rs_off, n);
+        if (r < 0) {
+            res = FEE_RS_ERROR;
+        } else if (r == 0) {
+            res = FEE_RS_NOT_READY;
+        } else {
+            f->rs_off += n;
+        }
+    }
+    if ((res == FEE_RS_PENDING) && (f->rs_off >= f->area.bank_size)) {
+        res = FEE_RS_READY;
+    }
+    return res;
+}
+
+/* @impl ARC-NVM-016 : the start knows the other bank before its first answer */
+/* @impl ARC-NVM-022 : a blank check that fails ends the start in BROKEN, here as everywhere in it */
+static void other_ready_step(fee_t *f)
+{
+    fee_rs_t r = ready_scan_step(f, (uint32_t)(1 - f->active_bank));
+    if (r == FEE_RS_ERROR) {
+        start_done(f, FEE_BROKEN);
+    } else if (r != FEE_RS_PENDING) {
+        f->other_ready = (r == FEE_RS_READY);
+        start_done(f, FEE_IDLE);
+    } else {
+        /* the scan goes on in the next call */
+    }
 }
 
 /* ---- what a power cut left open, decided once (ARC-NVM-070, 071, 072) ---- */
@@ -347,7 +508,7 @@ static void decide_step(fee_t *f)
         }
     }
     if (!programmed) {
-        start_done(f, FEE_IDLE);
+        start_idle(f);
     }
 }
 
@@ -389,6 +550,7 @@ static void activate_bank(fee_t *f, int32_t bank, bool headers)
     f->last_dec      = FEE_DEC_NONE;
     f->last_limits   = false;
     f->last_slot     = 0U;
+    index_reset(f);
     entry_next(f);
 }
 
@@ -489,6 +651,15 @@ static void judge_entry(fee_t *f)
         if (!no) {
             f->walk_low    = f->cur_entry.place;
             f->last_limits = true;
+        }
+    }
+    /* @impl ARC-NVM-053 : the index gets the newest complete entry of each ID, by the rule of ARC-NVM-034 */
+    if ((valid_good || (f->cur_decided == FEE_DECIDED_YES)) && (!no) && (f->cur_head_ok || valid_format)) {
+        if (!f->cur_head_ok) {
+            index_note(f, vid, f->entry_count, FEE_CAND_DAMAGED, 0U);
+        } else {
+            index_note(f, f->cur_entry.block_id, f->entry_count, cand_of_kind(f->cur_entry.kind),
+                       (f->cur_entry.kind == FEE_KIND_DATA) ? fee_padded_length(f->cur_entry.length) : 0U);
         }
     }
     f->last_slot = slot;
@@ -701,7 +872,8 @@ static void format_verify(fee_t *f)
             f->entry_count   = 0U;
             f->low_data      = f->area.bank_size;
             f->walk_low      = f->area.bank_size;
-            start_done(f, FEE_IDLE);
+            index_reset(f);
+            start_idle(f);
         } else {
             f->phase = FEE_PH_FORMAT_WRITE;
         }
@@ -955,6 +1127,9 @@ static void start_step(fee_t *f)
     case FEE_PH_FORMAT_VERIFY:
         format_verify(f);
         break;
+    case FEE_PH_OTHER_READY:
+        other_ready_step(f);
+        break;
     default:
         break;
     }
@@ -1196,6 +1371,11 @@ static void read_step(fee_t *f)
 static void save_finish(fee_t *f, fee_result_t result)
 {
     if (f->wr_issued) {
+        if (result == FEE_OK) {
+            /* @impl ARC-NVM-053 : a value that was saved is the newest complete entry of its ID */
+            index_note(f, f->wr_id, f->entry_count, cand_of_kind(f->wr_kind),
+                       (f->wr_kind == FEE_KIND_DATA) ? fee_padded_length(f->wr_length) : 0U);
+        }
         f->entry_count++;
         if ((f->wr_kind == FEE_KIND_DATA) && (f->wr_place < f->low_data)) {
             f->low_data = f->wr_place;
@@ -1206,7 +1386,7 @@ static void save_finish(fee_t *f, fee_result_t result)
 }
 
 /* @impl ARC-NVM-043 : a step failed. Before VALID is good, the entry gets no in DECIDED and the result is
- * FEE_FAILED (the bank switch, and the second try, come in the next step). After it, the value is durable. */
+ * FEE_FAILED (the switch and the second try after a failed step come in a later step). After it, the value is durable. */
 static void save_failed(fee_t *f)
 {
     if (f->wr_step == FEE_WS_DECIDED) {
@@ -1218,9 +1398,12 @@ static void save_failed(fee_t *f)
     }
 }
 
+static void switch_begin(fee_t *f);
+
 /* Where do the entry and the data go, and do they fit? ARC-NVM-032: one blank entry stays before the data. */
 /* @impl ARC-NVM-032 : entries from the front, data from the back, and at least one blank entry between them */
 /* @impl ARC-NVM-044 : new data ends where the lowest data of all good entries begins (`low_data`) */
+/* @impl ARC-NVM-042 : if the entry and its data don't fit, the bank is switched first (5.2) */
 static void save_prepare(fee_t *f)
 {
     uint32_t    padded   = (f->wr_kind == FEE_KIND_DATA) ? fee_padded_length(f->wr_length) : 0U;
@@ -1229,7 +1412,7 @@ static void save_prepare(fee_t *f)
     fee_entry_t e;
 
     if ((f->low_data < padded) || ((f->low_data - padded) < need_end)) {
-        save_finish(f, FEE_FAILED);     /* does not fit: the bank switch comes later, so FAILED now */
+        switch_begin(f);
         return;
     }
     f->wr_slot  = slot;
@@ -1249,8 +1432,9 @@ static void save_prepare(fee_t *f)
     f->wr_phase = (f->wr_kind == FEE_KIND_DATA) ? FEE_WR_PLACE_BLANK : FEE_WR_PROGRAM;
 }
 
-/* @impl ARC-NVM-044 : the place of the data is blank-checked first; if it is not blank (or can't be told),
- * nothing is programmed there, and nothing else either */
+/* @impl ARC-NVM-044 : the place of the data is blank-checked first; if it is not blank, nothing is programmed there,
+ * and nothing else in this bank: Fee switches the bank. A check that fails (ARC-NVM-022) is a failed step: it is
+ * never taken for blank, and never for "not blank" either */
 static void save_place_step(fee_t *f)
 {
     uint32_t bank   = f->area.bank_addr[f->active_bank];
@@ -1265,8 +1449,10 @@ static void save_place_step(fee_t *f)
             f->wr_off   = 0U;
             f->wr_phase = FEE_WR_PROGRAM;
         }
+    } else if (r == 0) {
+        switch_begin(f);                /* not blank: the next free place is no good either */
     } else {
-        save_finish(f, FEE_FAILED);     /* not blank, or the check failed (ARC-NVM-022): never taken for blank */
+        save_finish(f, FEE_FAILED);
     }
 }
 
@@ -1360,6 +1546,503 @@ static void save_no_step(fee_t *f)
     save_finish(f, FEE_FAILED);
 }
 
+/* ---- the bank switch (nvm.md 5.2, ARC-NVM-050 to 054, 063) ---- */
+
+/* A switch with the data of every ID, and one entry more for the save, one blank entry after it: does it fit in an empty
+ * bank? If not, no switch can help, and none is started (it would only wear the flash). */
+static bool switch_would_help(const fee_t *f)
+{
+    uint32_t live = 0U;
+    uint32_t data = 0U;
+    uint32_t i;
+    uint32_t padded_new = (f->wr_kind == FEE_KIND_DATA) ? fee_padded_length(f->wr_length) : 0U;
+
+    for (i = 0U; i < (uint32_t)f->ix_count; i++) {
+        if (f->ix_kind[i] != (uint8_t)FEE_CAND_INVALIDATED) {
+            live++;
+            data += f->ix_len[i];
+        }
+    }
+    return (HDR_BYTES + ((live + 2U) * ENTRY_BYTES) + data + padded_new) <= f->area.bank_size;
+}
+
+/* @impl ARC-NVM-053 : more than 64 IDs: no switch is started, the save ends with FEE_FAILED, every ID can still be read */
+/* @impl ARC-NVM-063 : in the last bank number no switch is started either */
+/* @impl ARC-NVM-014 : a switch that needs an erase starts only while fee_allow_erase is on; else FEE_ERASE_NEEDED, nothing is changed */
+/* @impl ARC-NVM-054 : a target that is ready is used without an erase */
+/* The entry does not fit, or its data place is not blank. */
+static void switch_begin(fee_t *f)
+{
+    if (f->wr_switched || (f->active_number >= FEE_BANK_NUMBER_MAX) || f->ix_over || (!switch_would_help(f))) {
+        save_finish(f, FEE_FAILED);
+    } else if ((!f->other_ready) && (!f->erase_allowed)) {
+        save_finish(f, FEE_ERASE_NEEDED);
+    } else {
+        uint32_t i;
+        for (i = 0U; i < FEE_INDEX_MAX; i++) {
+            f->ix_conv[i] = false;
+        }
+        f->sw_target   = (uint8_t)(1 - f->active_bank);
+        f->sw_touched  = false;
+        f->sw_i        = 0U;
+        f->sw_slots    = 0U;
+        f->sw_low      = f->area.bank_size;
+        f->sw_er_index = 0U;
+        f->wr_phase    = FEE_WR_SWITCH;
+        if (f->other_ready) {
+            f->sw_step  = FEE_SWS_HEADER;
+            f->sw_phase = FEE_SW_PROGRAM;
+        } else {
+            f->sw_phase = FEE_SW_ERASE_DECIDED_BLANK;
+        }
+    }
+}
+
+/* @impl ARC-NVM-052 : the old bank is never programmed or erased by a switch: every call below goes to the target */
+/* A step failed. Once the target has its header, it gets no first, so that a half-written ACTIVE can never make it active. */
+static void switch_fail(fee_t *f)
+{
+    if (f->sw_touched) {
+        f->sw_phase = FEE_SW_NO;
+    } else {
+        save_finish(f, FEE_FAILED);
+    }
+}
+
+static void switch_no_step(fee_t *f)
+{
+    put_le32(f->wbuf, FEE_DECIDED_NO);
+    (void)flash_program(f, f->area.bank_addr[f->sw_target] + HDR_DECIDED_OFFSET, MARK_BYTES);
+    save_finish(f, FEE_FAILED);
+}
+
+/* The target is the active bank now: everything it holds was copied and read back. The save goes on in it. */
+/* @impl ARC-NVM-050 : the newest value of every ID is in the new bank, in the order the IDs were first seen */
+/* @impl ARC-NVM-051 : an invalidated ID is not copied: it leaves the index; a damaged or lost one is a lost entry now */
+static void switch_complete(fee_t *f)
+{
+    uint32_t i;
+    uint32_t j = 0U;
+
+    for (i = 0U; i < (uint32_t)f->ix_count; i++) {
+        if (f->ix_kind[i] != (uint8_t)FEE_CAND_INVALIDATED) {
+            bool lost = f->ix_conv[i] || (f->ix_kind[i] != (uint8_t)FEE_CAND_DATA);
+            f->ix_id[j]   = f->ix_id[i];
+            f->ix_slot[j] = (uint16_t)j;
+            f->ix_len[j]  = lost ? 0U : f->ix_len[i];
+            f->ix_kind[j] = (uint8_t)(lost ? FEE_CAND_LOST : FEE_CAND_DATA);
+            j++;
+        }
+    }
+    for (i = j; i < (uint32_t)f->ix_count; i++) {
+        f->ix_id[i]   = 0U;
+        f->ix_slot[i] = 0U;
+        f->ix_len[i]  = 0U;
+        f->ix_kind[i] = (uint8_t)FEE_CAND_NONE;
+    }
+    for (i = 0U; i < FEE_INDEX_MAX; i++) {
+        f->ix_conv[i] = false;
+    }
+    f->ix_count      = (uint8_t)j;
+    f->active_bank   = (int32_t)f->sw_target;
+    f->active_number = f->active_number + 1U;
+    f->entry_count   = f->sw_slots;
+    f->low_data      = f->sw_low;
+    f->walk_low      = f->sw_low;
+    f->other_ready   = false;           /* the old bank is dirty: it is erased by the next switch that needs it */
+    f->wr_switched   = true;
+    f->wr_phase      = FEE_WR_PREPARE;
+}
+
+/* The next entry that is copied, or ACTIVE when there is none: every copied entry was read back by now. */
+/* @impl ARC-NVM-052 : ACTIVE is programmed only after every copied entry was read back */
+static void switch_next_entry(fee_t *f)
+{
+    while ((f->sw_i < (uint32_t)f->ix_count) && (f->ix_kind[f->sw_i] == (uint8_t)FEE_CAND_INVALIDATED)) {
+        f->sw_i++;
+    }
+    if (f->sw_i >= (uint32_t)f->ix_count) {
+        f->sw_step  = FEE_SWS_ACTIVE;
+        f->sw_phase = FEE_SW_PROGRAM;
+    } else {
+        f->sw_phase = FEE_SW_HEAD_BLANK;
+    }
+}
+
+/* The entry to copy is settled (sw_entry, the CRC of its data): where does it go in the target, and what are its words 0 to 3? */
+static void switch_build_head(fee_t *f)
+{
+    uint32_t padded = (f->sw_entry.kind == FEE_KIND_DATA) ? fee_padded_length(f->sw_entry.length) : 0U;
+    uint32_t need_end = HDR_BYTES + ((f->sw_slots + 2U) * ENTRY_BYTES);         /* this entry, and one blank entry */
+    bool     ok = (f->sw_low >= padded) && ((f->sw_low - padded) >= need_end);
+
+    if (ok) {
+        if (f->sw_entry.kind == FEE_KIND_DATA) {
+            f->sw_entry.place = (uint16_t)(f->sw_low - padded);
+        }
+        ok = fee_entry_build_crc(&f->sw_entry, f->sw_src_crc, f->sw_head);
+    }
+    if (ok) {
+        f->sw_step  = FEE_SWS_ENTRY_HEAD;
+        f->sw_phase = FEE_SW_PROGRAM;
+    } else {
+        switch_fail(f);                 /* can't happen: the data of the old bank fits in the new one */
+    }
+}
+
+/* @impl ARC-NVM-051 : a value that is lost (or whose data turned out damaged) is copied as an entry of kind lost, with its version */
+static void switch_entry_lost(fee_t *f, uint8_t version)
+{
+    f->sw_entry.block_id = f->ix_id[f->sw_i];
+    f->sw_entry.version  = version;
+    f->sw_entry.kind     = FEE_KIND_LOST;
+    f->sw_entry.length   = 0U;
+    f->sw_entry.place    = 0U;
+    f->sw_entry.data_crc = 0U;
+    f->sw_src_crc        = 0U;
+    f->ix_conv[f->sw_i]  = true;
+    switch_build_head(f);
+}
+
+/* Words 0 to 3 of the entry in the old bank are good, and name this ID. */
+static bool switch_head_is_sane(const fee_t *f, const fee_entry_t *e, uint32_t slot_off)
+{
+    bool ok = (e->block_id == f->ix_id[f->sw_i]);
+    if (ok && (e->kind == FEE_KIND_DATA)) {
+        uint32_t end = (uint32_t)e->place + fee_padded_length(e->length);
+        ok = ((uint32_t)e->place >= (slot_off + ENTRY_BYTES)) && (end <= f->area.bank_size);
+    }
+    return ok;
+}
+
+/* @impl ARC-NVM-020 : blank check first, then read_checked; ARC-NVM-022: a blank check that fails fails the switch */
+static void switch_head_step(fee_t *f)
+{
+    uint32_t slot_off = HDR_BYTES + ((uint32_t)f->ix_slot[f->sw_i] * ENTRY_BYTES);
+    uint32_t old      = f->area.bank_addr[f->active_bank] + slot_off;
+
+    if (f->sw_phase == FEE_SW_HEAD_BLANK) {
+        int r = flash_blank(f, old, ENTRY_HEAD_BYTES);
+        if (r < 0) {
+            switch_fail(f);
+        } else if (r == 0) {
+            f->sw_phase = FEE_SW_HEAD_READ;
+        } else {
+            switch_entry_lost(f, 0U);   /* can't be: the entry was complete when it was found */
+        }
+    } else {
+        fee_entry_t e;
+        bool        good = false;
+        if (flash_read(f, old, ENTRY_HEAD_BYTES)) {
+            uint32_t words[FEE_ENTRY_HEAD_WORDS];
+            uint32_t i;
+            for (i = 0U; i < FEE_ENTRY_HEAD_WORDS; i++) {
+                words[i] = le32(&f->buf[4U * i]);
+            }
+            good = fee_entry_read(words, &e) && switch_head_is_sane(f, &e, slot_off);
+        }
+        if (!good) {
+            switch_entry_lost(f, 0U);   /* a damaged entry: only its VALID says whose it was */
+        } else if ((e.kind == FEE_KIND_DATA) && (f->ix_kind[f->sw_i] == (uint8_t)FEE_CAND_DATA)) {
+            f->sw_entry     = e;
+            f->sw_src_place = e.place;
+            f->sw_src_crc   = e.data_crc;
+            f->sw_off       = 0U;
+            f->sw_crc       = FEE_CRC32_INIT;
+            f->sw_phase     = FEE_SW_DATA_BLANK;
+        } else {
+            switch_entry_lost(f, e.version);
+        }
+    }
+}
+
+/* First pass over the data: is it whole? It is read as the read job reads it, and checked against its CRC. */
+/* @impl ARC-NVM-035 : data that does not match its CRC is lost, and is copied as lost, never as the data it has now */
+static void switch_data_step(fee_t *f)
+{
+    uint32_t padded = fee_padded_length(f->sw_entry.length);
+    uint32_t left   = padded - f->sw_off;
+    uint32_t n      = (left < (uint32_t)sizeof f->buf) ? left : (uint32_t)sizeof f->buf;
+    uint32_t addr   = f->area.bank_addr[f->active_bank] + f->sw_src_place + f->sw_off;
+    bool     piece  = false;
+
+    if (f->sw_phase == FEE_SW_DATA_BLANK) {
+        int r = flash_blank(f, addr, n);
+        if (r < 0) {
+            switch_fail(f);
+        } else if (r == 0) {
+            f->sw_phase = FEE_SW_DATA_READ;
+        } else {
+            uint32_t i;
+            for (i = 0U; i < n; i++) {
+                f->buf[i] = 0xFFU;      /* erased flash reads as 0xFF; nothing to read */
+            }
+            piece = true;
+        }
+    } else if (flash_read(f, addr, n)) {
+        piece = true;
+    } else {
+        switch_entry_lost(f, f->sw_entry.version);      /* a word that can't be read: damaged */
+    }
+    if (piece) {
+        f->sw_crc = fee_crc32_update(f->sw_crc, f->buf, n);
+        f->sw_off += n;
+        if (f->sw_off < padded) {
+            f->sw_phase = FEE_SW_DATA_BLANK;
+        } else if ((f->sw_crc ^ FEE_CRC32_INIT) == f->sw_src_crc) {
+            switch_build_head(f);       /* whole: the second pass copies it */
+        } else {
+            switch_entry_lost(f, f->sw_entry.version);
+        }
+    }
+}
+
+/* Second pass: the data is read again, 32 bytes a step, and programmed. Its CRC is checked once more at the end. */
+static void switch_copy_step(fee_t *f)
+{
+    uint32_t padded = fee_padded_length(f->sw_entry.length);
+    uint32_t left   = padded - f->sw_off;
+    uint32_t n      = (left < (uint32_t)sizeof f->buf) ? left : (uint32_t)sizeof f->buf;
+    uint32_t addr   = f->area.bank_addr[f->active_bank] + f->sw_src_place + f->sw_off;
+    bool     piece  = false;
+
+    if (f->sw_phase == FEE_SW_COPY_BLANK) {
+        int r = flash_blank(f, addr, n);
+        if (r < 0) {
+            switch_fail(f);
+        } else if (r == 0) {
+            f->sw_phase = FEE_SW_COPY_READ;
+        } else {
+            uint32_t i;
+            for (i = 0U; i < n; i++) {
+                f->buf[i] = 0xFFU;
+            }
+            piece = true;
+        }
+    } else if (flash_read(f, addr, n)) {
+        piece = true;
+    } else {
+        switch_fail(f);                 /* it was readable a moment ago */
+    }
+    if (piece) {
+        f->sw_crc   = fee_crc32_update(f->sw_crc, f->buf, n);
+        f->sw_step  = FEE_SWS_DATA;
+        f->sw_phase = FEE_SW_PROGRAM;
+    }
+}
+
+/* One erase step of the target: its DECIDED first (as ARC-NVM-067), then the sectors, the one with the header last. */
+/* @impl ARC-NVM-014 : every step of the erase, also the no before it, waits for the permission: without it the save ends with
+ * FEE_ERASE_NEEDED, whatever was erased so far, and the old bank is untouched */
+static void switch_erase_step(fee_t *f)
+{
+    uint32_t tb      = f->area.bank_addr[f->sw_target];
+    uint32_t sectors = f->area.bank_size / f->flash->sector_size;
+
+    if (!f->erase_allowed) {
+        save_finish(f, FEE_ERASE_NEEDED);
+    } else if (f->sw_phase == FEE_SW_ERASE_DECIDED_BLANK) {
+        int r = flash_blank(f, tb + HDR_DECIDED_OFFSET, MARK_BYTES);
+        if (r < 0) {
+            save_finish(f, FEE_FAILED);
+        } else {
+            f->sw_er_index = 0U;
+            f->sw_phase    = (r == 1) ? FEE_SW_ERASE_NO : FEE_SW_ERASE_SECTOR;
+        }
+    } else if (f->sw_phase == FEE_SW_ERASE_NO) {
+        put_le32(f->wbuf, FEE_DECIDED_NO);
+        (void)flash_program(f, tb + HDR_DECIDED_OFFSET, MARK_BYTES);       /* an error does not stop the erase */
+        f->sw_phase = FEE_SW_ERASE_SECTOR;
+    } else {
+        uint32_t sector = (f->sw_er_index + 1U) % sectors;                  /* 1, 2, ... and sector 0 last */
+        if (f->flash->erase_sector(tb + (sector * f->flash->sector_size)) != 0) {
+            save_finish(f, FEE_FAILED);
+        } else {
+            f->sw_er_index++;
+            if (f->sw_er_index >= sectors) {
+                f->sw_step  = FEE_SWS_READY;
+                f->sw_phase = FEE_SW_PROGRAM;
+            }
+        }
+    }
+}
+
+/* @impl ARC-NVM-040 : every program call of the switch is read back, as in a save, before the next one */
+/* One program call: what sw_step says, into the target. */
+static void switch_program_step(fee_t *f)
+{
+    uint32_t tb   = f->area.bank_addr[f->sw_target];
+    uint32_t slot = tb + HDR_BYTES + (f->sw_slots * ENTRY_BYTES);
+    uint32_t addr = tb;
+    uint32_t len  = MARK_BYTES;
+    uint32_t i;
+
+    switch (f->sw_step) {
+    case FEE_SWS_READY:
+        put_le32(f->wbuf, FEE_READY);
+        addr += HDR_READY_OFFSET;
+        break;
+    case FEE_SWS_HEADER:
+        {
+            uint32_t w[FEE_HEADER_CRC_WORDS];
+            (void)fee_header_build(f->active_number + 1U, f->area.bank_size, w);
+            for (i = 0U; i < FEE_HEADER_CRC_WORDS; i++) {
+                put_le32(&f->wbuf[4U * i], w[i]);
+            }
+            len = HDR_COPY_BYTES + HDR_COPY_BYTES;
+            f->sw_touched  = true;      /* from here on the target is not ready, and a failure marks it no */
+            f->other_ready = false;
+        }
+        break;
+    case FEE_SWS_ENTRY_HEAD:
+        for (i = 0U; i < FEE_ENTRY_HEAD_WORDS; i++) {
+            put_le32(&f->wbuf[4U * i], f->sw_head[i]);
+        }
+        len  = ENTRY_HEAD_BYTES;
+        addr = slot;
+        break;
+    case FEE_SWS_DATA:
+        {
+            uint32_t left = fee_padded_length(f->sw_entry.length) - f->sw_off;
+            len = (left < (uint32_t)sizeof f->wbuf) ? left : (uint32_t)sizeof f->wbuf;
+            for (i = 0U; i < len; i++) {
+                f->wbuf[i] = f->buf[i];
+            }
+            addr = tb + f->sw_entry.place + f->sw_off;
+        }
+        break;
+    case FEE_SWS_VALID:
+        put_le32(f->wbuf, fee_valid_word(f->ix_id[f->sw_i]));
+        addr = slot + ENTRY_HEAD_BYTES;
+        break;
+    case FEE_SWS_DECIDED:
+        put_le32(f->wbuf, FEE_DECIDED_YES);
+        addr = slot + ENTRY_HEAD_BYTES + MARK_BYTES;
+        break;
+    case FEE_SWS_ACTIVE:
+        put_le32(f->wbuf, FEE_ACTIVE);
+        addr += HDR_ACTIVE_OFFSET;
+        break;
+    default:                            /* FEE_SWS_BANK_DECIDED */
+        put_le32(f->wbuf, FEE_DECIDED_YES);
+        addr += HDR_DECIDED_OFFSET;
+        break;
+    }
+    if (flash_program(f, addr, len)) {
+        f->sw_phase = FEE_SW_VERIFY;
+    } else if (f->sw_step == FEE_SWS_BANK_DECIDED) {
+        switch_complete(f);             /* ACTIVE is good: the bank is active whatever DECIDED holds */
+    } else {
+        switch_fail(f);
+    }
+}
+
+/* A step was programmed and read back good: go on with the next one. */
+static void switch_step_done(fee_t *f)
+{
+    switch (f->sw_step) {
+    case FEE_SWS_READY:
+        f->other_ready = true;          /* erased, and READY is good */
+        f->sw_step     = FEE_SWS_HEADER;
+        f->sw_phase    = FEE_SW_PROGRAM;
+        break;
+    case FEE_SWS_HEADER:
+        f->sw_i = 0U;
+        switch_next_entry(f);
+        break;
+    case FEE_SWS_ENTRY_HEAD:
+        if (f->sw_entry.kind == FEE_KIND_DATA) {
+            f->sw_off   = 0U;
+            f->sw_crc   = FEE_CRC32_INIT;
+            f->sw_phase = FEE_SW_COPY_BLANK;
+        } else {
+            f->sw_step  = FEE_SWS_VALID;
+            f->sw_phase = FEE_SW_PROGRAM;
+        }
+        break;
+    case FEE_SWS_DATA:
+        f->sw_off += f->vf_len;
+        if (f->sw_off < fee_padded_length(f->sw_entry.length)) {
+            f->sw_phase = FEE_SW_COPY_BLANK;
+        } else if ((f->sw_crc ^ FEE_CRC32_INIT) == f->sw_src_crc) {
+            f->sw_step  = FEE_SWS_VALID;
+            f->sw_phase = FEE_SW_PROGRAM;
+        } else {
+            switch_fail(f);             /* the data changed between the two passes: VALID is never programmed */
+        }
+        break;
+    case FEE_SWS_VALID:
+        f->sw_step  = FEE_SWS_DECIDED;
+        f->sw_phase = FEE_SW_PROGRAM;
+        break;
+    case FEE_SWS_DECIDED:
+        f->sw_slots++;
+        if (f->sw_entry.kind == FEE_KIND_DATA) {
+            f->sw_low = f->sw_entry.place;
+        }
+        f->sw_i++;
+        switch_next_entry(f);
+        break;
+    case FEE_SWS_ACTIVE:
+        f->sw_step  = FEE_SWS_BANK_DECIDED;
+        f->sw_phase = FEE_SW_PROGRAM;
+        break;
+    default:                            /* FEE_SWS_BANK_DECIDED */
+        switch_complete(f);
+        break;
+    }
+}
+
+/* @impl ARC-NVM-040 : the read back of a step of the switch; a step that fails ends the save with FEE_FAILED (no second try yet) */
+static void switch_verify_step(fee_t *f)
+{
+    fee_vf_t v = verify_step(f);
+
+    if (v == FEE_VF_GOOD) {
+        switch_step_done(f);
+    } else if ((v == FEE_VF_BAD) || (v == FEE_VF_ERROR)) {
+        if (f->sw_step == FEE_SWS_BANK_DECIDED) {
+            switch_complete(f);         /* ACTIVE is good: the bank is active whatever DECIDED holds */
+        } else {
+            switch_fail(f);
+        }
+    } else {
+        /* the read follows in the next call */
+    }
+}
+
+static void switch_step(fee_t *f)
+{
+    switch (f->sw_phase) {
+    case FEE_SW_ERASE_DECIDED_BLANK:
+    case FEE_SW_ERASE_NO:
+    case FEE_SW_ERASE_SECTOR:
+        switch_erase_step(f);
+        break;
+    case FEE_SW_PROGRAM:
+        switch_program_step(f);
+        break;
+    case FEE_SW_VERIFY:
+        switch_verify_step(f);
+        break;
+    case FEE_SW_HEAD_BLANK:
+    case FEE_SW_HEAD_READ:
+        switch_head_step(f);
+        break;
+    case FEE_SW_DATA_BLANK:
+    case FEE_SW_DATA_READ:
+        switch_data_step(f);
+        break;
+    case FEE_SW_COPY_BLANK:
+    case FEE_SW_COPY_READ:
+        switch_copy_step(f);
+        break;
+    default:                            /* FEE_SW_NO */
+        switch_no_step(f);
+        break;
+    }
+}
+
 static void save_step(fee_t *f)
 {
     switch (f->wr_phase) {
@@ -1374,6 +2057,9 @@ static void save_step(fee_t *f)
         break;
     case FEE_WR_VERIFY:
         save_verify_step(f);
+        break;
+    case FEE_WR_SWITCH:
+        switch_step(f);
         break;
     default:                            /* FEE_WR_NO */
         save_no_step(f);
@@ -1437,6 +2123,7 @@ static void save_job_begin(fee_t *f, uint16_t id, uint8_t version, fee_kind_t ki
     f->wr_place   = 0U;
     f->wr_off     = 0U;
     f->wr_issued  = false;
+    f->wr_switched = false;
     f->result     = FEE_PENDING;
     f->state      = FEE_BUSY;
 }
@@ -1511,9 +2198,20 @@ void fee_allow_erase(fee_t *f, bool allowed)
     }
 }
 
-/* @impl ARC-NVM-016 : true while the start has an erase of bank 0 to do. Read-only never has one, and the
- * readiness of the other bank for a switch comes with the bank switch. */
+/* @impl ARC-NVM-016 : true while the start has an erase of bank 0 to do, and, once it has ended, as long as the bank
+ * that is not active has no good READY or is not blank otherwise. Read-only never has an erase to do; while the start
+ * has not looked at the other bank yet, nothing is known and the answer is false. */
 bool fee_erase_due(const fee_t *f)
 {
-    return (f != NULL) && (f->state == FEE_STARTING) && phase_is_erase(f->phase);
+    bool due = false;
+    if (f != NULL) {
+        if (f->state == FEE_STARTING) {
+            due = phase_is_erase(f->phase);
+        } else if ((f->mode == FEE_READ_WRITE) && (f->state != FEE_BROKEN) && (f->active_bank >= 0)) {
+            due = !f->other_ready;
+        } else {
+            /* read-only, broken, or no area yet */
+        }
+    }
+    return due;
 }
