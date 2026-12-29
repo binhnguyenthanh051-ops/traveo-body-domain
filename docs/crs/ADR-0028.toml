@@ -92,19 +92,20 @@ what = """
 The writing mode: a new chip is formatted, and `fee_write` and `fee_invalidate` append an entry (`docs/architecture/nvm.md`,
 section 5.1). The bank switch is the CR after next: until then a save that does not fit, whose data place is not
 blank, or that has a failed step ends with `FEE_FAILED` at once (`test_interim_*`).
-Builds ARC-NVM-011, ARC-NVM-032, ARC-NVM-040, ARC-NVM-041, ARC-NVM-042, ARC-NVM-043, ARC-NVM-044, ARC-NVM-014, ARC-NVM-016, ARC-NVM-022, ARC-NVM-061, ARC-NVM-062, ARC-NVM-066, ARC-NVM-067. Tag the code and the tests with these IDs
+Builds ARC-NVM-011, ARC-NVM-032, ARC-NVM-040, ARC-NVM-041, ARC-NVM-042, ARC-NVM-043, ARC-NVM-044, ARC-NVM-014, ARC-NVM-016, ARC-NVM-022, ARC-NVM-061, ARC-NVM-062, ARC-NVM-066, ARC-NVM-067, ARC-NVM-068. Tag the code and the tests with these IDs
 (`docs/traceability-convention.md`).
 The start changes in both modes: the entries decide whether an area without an active bank holds data (ARC-NVM-061, changed on
-2026-12-28). Tests of `fee-start` that expect `BROKEN` because of a mark alone are replaced.
+2026-12-28). Tests of `fee-start` that expect `BROKEN` because of a mark alone are replaced, and those that expect it for a bank 0 that is active by ARC-NVM-068.
 The start and the read job of `fee-start` and `fee-read` skip a place whose blank check fails. That changes too (ARC-NVM-022)."""
 decisions = ["D2", "D3", "D4", "D6", "D10"]
 requirements = ["REQ-NVM-001", "REQ-NVM-002", "REQ-NVM-003", "REQ-NVM-004", "REQ-NVM-009", "REQ-NVM-011", "REQ-NVM-013", "REQ-NVM-014", "REQ-NVM-017"]
 level = "host"
 criteria = [
   "On a blank flash the start formats bank 0 with number 1, without an erase. Without an active bank, but with a good entry or a good `VALID` in either bank, it changes nothing and the state is `BROKEN`.",
-  "Power cut at every step of the first format, in every mode of the fake and with at least 24 seeds of the unstable mode, then once more at every step of the start after it: the next start with erases allowed ends in `IDLE`, and a save and a read work.",
+  "Power cut at every step of the first format, in every mode of the fake and with the fixed seeds 1 to 24 of the unstable mode, then once more at every step of the start after it: the next start with erases allowed ends in `IDLE`, a save works, and the value is read then and at each of three later starts.",
+  "Bank 0 has a valid header with number 1, a good entry, and marks that are blank or can't be read, and bank 1 has no good entry and no good `VALID`: bank 0 is active in both modes and its values are read. With no in `DECIDED`, with another number, or with a good entry or a good `VALID` in bank 1, the state is `BROKEN` and nothing is changed.",
   "Without an active bank and without a readable entry, whatever the headers and marks hold: if bank 0 is not blank, the state stays `STARTING` and `fee_erase_due` is true until erases are allowed; then bank 0 is erased and formatted.",
-  "Before that erase, a blank `DECIDED` of bank 0 gets no, and only once erases are allowed; one that is not blank is left alone. The sector with the header is erased last. An error while programming the no does not stop the erase.",
+  "Before that erase, a blank `DECIDED` of bank 0 gets no, and only once erases are allowed; one that is not blank is left alone. The sector with the header is erased last. The tests check the order of these calls, so they fail without the no and with another order. An error while programming the no does not stop the erase.",
   "A header copy with a good CRC but another format, in either bank, with no active bank and no readable entry: the state is `BROKEN` and nothing is erased or programmed, also with erases allowed.",
   "`blank_check` returns an error once, at each of its calls during a read in turn: the read ends with `FEE_FAILED`, never with an older value, `FEE_NO_DATA` or `FEE_LOST`, and the same read asked again gives the current value.",
   "`blank_check` returns an error once, at each of its calls during a start in turn, in both modes: the state is `BROKEN` and nothing is erased or programmed after the error; after a reset everything is read as before.",

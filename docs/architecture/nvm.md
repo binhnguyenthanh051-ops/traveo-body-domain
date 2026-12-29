@@ -338,6 +338,8 @@ and everything can be read.
 
 - **[ARC-NVM-060]** A bank is active when its header is valid, `ACTIVE` or a *yes* in `DECIDED` is good, and `DECIDED` is
   not *no*. (REQ-NVM-013)
+- **[ARC-NVM-068]** Bank 0 is also active if no bank is active by ARC-NVM-060, its header is valid with number 1, `DECIDED` is not *no*,
+  it has an entry with good words 0 to 3 or a good `VALID`, and bank 1 has none. (REQ-NVM-003, REQ-NVM-013)
 - **[ARC-NVM-061]** Without an active bank, Fee looks at every entry place of both banks. If one of them has good words 0 to
   3 or a good `VALID`, there may be data: the state is `BROKEN` and nothing is erased. Otherwise there is none, whatever the
   headers and marks hold. (REQ-NVM-004, REQ-NVM-013)
@@ -347,8 +349,8 @@ and everything can be read.
   sectors, the one with the header last. The *no* waits for the permission too, and the erase goes on if programming it fails.
   (REQ-NVM-011, REQ-NVM-013)
 - **[ARC-NVM-062]** If the header of either bank has a good CRC but another format, the state is `BROKEN`. In this state
-  every request except `fee_clear` is refused, and nothing else erases or programs. This is checked before ARC-NVM-060, 061 and
-  066: Fee can't judge the entries of a format it doesn't know. (REQ-NVM-014)
+  every request except `fee_clear` is refused, and nothing else erases or programs. This is checked before ARC-NVM-060, 061, 066
+  and 068: Fee can't judge the entries of a format it doesn't know. (REQ-NVM-014)
 - **[ARC-NVM-063]** Bank numbers go from 1 to `0xFFFF_FFFE`. A header with another number is not valid. In the last bank a
   save that doesn't fit ends with `FEE_FAILED`. (REQ-NVM-013)
 - **[ARC-NVM-064]** `fee_clear` erases both banks and formats the area like a new chip. It is accepted in writing mode, in
@@ -361,6 +363,10 @@ In read-only mode, Fee never formats: a new chip simply has no data.
 **Why the entries decide, and not the marks.** A power cut while a new chip is formatted leaves a half-written header or mark. That is not a
 trace of data, and the next start must simply format again. Entries are what data leaves behind, and they stay readable when a header is
 damaged.
+
+**Why number 1 needs no mark.** Only a first format and `fee_clear` give the number 1; a switch gives 2 or more. An entry in such a bank was
+saved after the format had finished, so it proves what the marks would say. Without this rule, two power cuts during the first format, in
+`ACTIVE` and then in `DECIDED`, could make the area `BROKEN` after values were reported as saved.
 
 **Why the header goes last, and the *no* before it.** A cut erase can leave a sector that reads blank but can't be programmed. No start can see
 that. With the header still there, the next start knows that the bank is not finished and erases it again. The *no* covers a half-written
@@ -418,16 +424,11 @@ from it, and step 1a is scored. It is added when the score is in.
 | Case | Runs | Result |
 |---|---|---|
 | One cut, then several starts, half-written words changing at each start | 226 steps × 20 | always the old or the new value, and always the same one |
-| A second cut during the recovery | 20 340 | 20 336 correct. 3 times a value changed once more between the old and the new one, once the first format of a new chip ended in `BROKEN` (see below) |
+| A second cut during the recovery | 20 340 | 20 336 correct. 3 times a value changed once more between the old and the new one, once the first format of a new chip ended in `BROKEN` (solved since by ARC-NVM-068) |
 | One decayed word, each word in turn | 134 | never a wrong value; at most one block lost, and reported |
 
 **The limit that stays:** two cuts in a row that hit the last two words of the same record, with both words unstable. The
 value is still the old or the new one, never a mix, and *saved* was never reported for the new one.
-
-**A second limit, only on a new chip:** two cuts in a row during the first format, one in `ACTIVE` and the next in `DECIDED`. If one of
-them looks good at the next start, Fee uses the bank and saves work. If neither looks good at a later start, the state is `BROKEN`, although
-values were reported as saved. They are still in the flash, but only `fee_clear` leads out. Fee can't see it coming: a half-written word that
-reads good looks like any other.
 
 The model also found two mistakes in the first draft: the scan ran into the data of a full bank (hence the empty entry), and a failed
 step was not repeated on a freshly erased bank.
