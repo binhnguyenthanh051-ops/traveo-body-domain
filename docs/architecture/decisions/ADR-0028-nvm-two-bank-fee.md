@@ -131,13 +131,14 @@ data of both overlapped. In the model, random saves with cuts lost a value in 25
 **Rejected:** *no overlap check at all:* it also protects the reader against forged or damaged entries (D11). *Such an entry doesn't count for
 the place of new data either:* just as safe, but about 5 % more bank switches in the model, because the place of a failed save is often not blank.
 
-**Changed later on 2026-12-29 (F-038), only a complete entry sets a limit, and ARC-NVM-071 names every unsettled `DECIDED`:**
-**Why:** a second cut, in the start that programs the *no*, leaves the *no* half-written. The code of #92 went on when `DECIDED` was readable but
-neither *yes* nor *no*, or did not take the decision. With two cuts, a new save and five later starts, 297 of 9 811 runs lost the new value or
-gave an older one. With the new limit rule 84, and none of them `LOST`. In 53 of these ARC-NVM-071 applies before the save.
-**Accepted limit:** the other 31. The cut entry looks blank at a later start and hides the entry after it.
-**Rejected:** *keep two blank entries, and end the search only at two:* it should remove most of this limit, for 24 bytes per bank (tried in the model only). It changes the
-layout, the search and the finished CRs, for two cuts in a row at exactly two steps.
+**Added 2026-12-29, a clean bank after every cut save (F-038, ARC-NVM-071):**
+**Why:** a second cut, in the start that programs the *no*, leaves the *no* half-written. In a test with the code of #92 (two cuts, a new save,
+five later starts), 297 of 9 811 runs lost the new value or gave an older one without any sign of it. REQ-NVM-002 forbids that. With the rule,
+none of 12 832 series of the model lost a value, also with cuts in the starts after a cut. A cut save is rare, so one more switch costs little wear.
+**If the copy can't be made,** Fee goes on in the active bank: with a worn sector, old values that can be read are better than `BROKEN`.
+**Rejected:** *only when `DECIDED` is not settled:* a half-written *no* can look settled, 102 of the 297 runs. *Only a complete entry sets a limit
+for later data:* no value is `LOST` any more, but an older one can still be read. *Two blank entries at the end:* changes the layout and
+finished code, and the model still lost a value.
 
 ### D11. The bootloader only reads, and what it reads is frozen
 *ARC-NVM-021, 110 to 113.*
