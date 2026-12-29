@@ -10,8 +10,9 @@
  * no call at all in the spare 1 KB. One call of fee_main makes at most one erase or program call,
  * or at most 8 reads and blank checks of at most 32 bytes (main_call).
  *
- * Tests whose name starts with test_interim_ describe what a save does until the bank switch is
- * built (the CR after next): it ends with FEE_FAILED at once.
+ * Tests whose name starts with test_interim_ describe what a save does until the second try after a
+ * failed step is built (the next CR): a step that fails before VALID is good ends it with FEE_FAILED at
+ * once. The bank switch itself is tested in test_fee_switch.c.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -428,7 +429,7 @@ void tearDown(void) {}
 
 /* @test ARC-NVM-066 : a blank flash is formatted: bank 0, number 1, header twice, READY, ACTIVE, DECIDED yes */
 /* @test ARC-NVM-066 : and without an erase, and without permission to erase */
-/* @test ARC-NVM-016 : no erase is due on a new chip */
+/* @test ARC-NVM-016 : no erase is due while the start has none to do; on a new chip bank 1 has no READY, so one is due after it */
 void test_blank_flash_is_formatted_with_bank_0_number_1_without_an_erase(void)
 {
     fee_t f;
@@ -441,7 +442,7 @@ void test_blank_flash_is_formatted_with_bank_0_number_1_without_an_erase(void)
     TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
     TEST_ASSERT_EQUAL_INT32(0, f.active_bank);
     TEST_ASSERT_EQUAL_UINT32(1U, f.active_number);
-    TEST_ASSERT_FALSE(fee_erase_due(&f));
+    TEST_ASSERT_TRUE(fee_erase_due(&f));                              /* bank 1 is blank, without READY: not ready for a switch */
     TEST_ASSERT_EQUAL_UINT(0U, g_spy.erase_calls);
     TEST_ASSERT_TRUE(fee_header_build(1U, BSIZE, w));
     for (i = 0U; i < 8U; i++) { TEST_ASSERT_EQUAL_HEX32(w[i], peek(BANK0 + (4U * i))); }
@@ -679,7 +680,7 @@ void test_a_dirty_bank_0_waits_for_the_permission_then_is_erased_and_formatted(v
         TEST_ASSERT_TRUE(fee_erase_due(&f));                          /* still due: not done yet */
         run_start(&f);
         TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
-        TEST_ASSERT_FALSE(fee_erase_due(&f));
+        TEST_ASSERT_TRUE(fee_erase_due(&f));                          /* bank 1 has a header: it is not ready for a switch */
         TEST_ASSERT_EQUAL_INT32(0, f.active_bank);
         TEST_ASSERT_EQUAL_UINT32(1U, f.active_number);
         TEST_ASSERT_TRUE(fee_header_build(1U, BSIZE, w));
@@ -1092,16 +1093,17 @@ void test_a_save_leaves_one_blank_entry_before_the_data(void)
         start_fee(&f, FEE_READ_WRITE, true);
         begin();
         r = do_save(&f, ID_A, 1U, v, 5U);
-        TEST_ASSERT_EQUAL_INT(fits ? FEE_OK : FEE_FAILED, r);
+        TEST_ASSERT_EQUAL_INT(FEE_OK, r);                                       /* what does not fit goes to the other bank */
         if (fits) {
             TEST_ASSERT_EQUAL_HEX32(FEE_BLANK, peek(slot_of(BANK0, 2U)));       /* the blank entry stays */
-            expect_value(&f, ID_A, 1U, v, 5U);
+            TEST_ASSERT_EQUAL_UINT(0U, g_spy.erase_calls);
+            TEST_ASSERT_EQUAL_INT32(0, f.active_bank);
         } else {
-            TEST_ASSERT_EQUAL_UINT(0U, g_spy.write_calls);                      /* nothing is programmed */
-            expect_result(&f, ID_A, FEE_NO_DATA);
+            TEST_ASSERT_EQUAL_UINT(SECTORS, g_spy.erase_calls);                 /* the switch erased bank 1 */
+            TEST_ASSERT_EQUAL_INT32(1, f.active_bank);
         }
+        expect_value(&f, ID_A, 1U, v, 5U);
         expect_value(&f, ID_B, 1U, d, 8U);
-        TEST_ASSERT_EQUAL_UINT(0U, g_spy.erase_calls);
         assert_hygiene();
     }
 }
@@ -1121,29 +1123,29 @@ void test_an_invalidation_leaves_one_blank_entry_before_the_data_too(void)
         start_fee(&f, FEE_READ_WRITE, true);
         begin();
         r = do_invalidate(&f, ID_B);
-        TEST_ASSERT_EQUAL_INT(fits ? FEE_OK : FEE_FAILED, r);
-        TEST_ASSERT_EQUAL_UINT(0U, g_spy.erase_calls);
+        TEST_ASSERT_EQUAL_INT(FEE_OK, r);                                 /* what does not fit goes to the other bank */
+        TEST_ASSERT_EQUAL_UINT(fits ? 0U : SECTORS, g_spy.erase_calls);
+        expect_result(&f, ID_B, FEE_NO_DATA);
         assert_hygiene();
     }
 }
 
-/* @test ARC-NVM-042 : a save that does not fit makes no erase call and ends with FEE_FAILED at once */
-/* @test ARC-NVM-032 : until the bank is full: the entries and the data meet, and nothing else is damaged */
-void test_interim_a_save_that_does_not_fit_is_failed_at_once(void)
+/* @test ARC-NVM-042 : a save that fits erases nothing, until the bank is full: the entries and the data meet */
+/* @test ARC-NVM-032 : and nothing else is damaged; the save that does not fit switches (test_fee_switch.c) */
+void test_a_save_erases_nothing_until_the_bank_is_full(void)
 {
     fee_t f;
     uint8_t v[200];
     unsigned saves = 0U;
-    fee_result_t r = FEE_OK;
     fill(v, 200U, 1U);
     formatted(&f);
-    while ((r == FEE_OK) && (saves < 100U)) {
-        r = do_save(&f, ID_A, 1U, v, 200U);
-        if (r == FEE_OK) { saves++; }
+    while ((g_spy.erase_calls == 0U) && (saves < 100U)) {
+        TEST_ASSERT_EQUAL_INT(FEE_OK, do_save(&f, ID_A, 1U, v, 200U));
+        saves++;
     }
-    TEST_ASSERT_EQUAL_INT(FEE_FAILED, r);
     TEST_ASSERT_TRUE(saves >= 30U);                                   /* 8 KB hold about 36 saves of 200 bytes */
-    TEST_ASSERT_EQUAL_UINT(0U, g_spy.erase_calls);
+    TEST_ASSERT_TRUE(saves < 100U);
+    TEST_ASSERT_EQUAL_INT32(1, f.active_bank);                        /* the save that did not fit made the switch */
     expect_value(&f, ID_A, 1U, v, 200U);                              /* everything stays readable */
     assert_hygiene();
 }
@@ -1175,30 +1177,26 @@ void test_new_data_ends_where_the_lowest_data_begins(void)
     assert_hygiene();
 }
 
-/* @test ARC-NVM-044 : if that place is not blank, nothing is programmed there */
-/* @test ARC-NVM-042 : and the save ends with FEE_FAILED at once, with no erase, until the bank switch is built */
-void test_interim_a_data_place_that_is_not_blank_is_failed_and_nothing_is_programmed(void)
+/* @test ARC-NVM-044 : if that place is not blank, nothing is programmed there, and nothing in this bank: the save switches
+ * (the switch itself: test_fee_switch.c). Here a failed blank check of that place is a failed step (ARC-NVM-022). */
+void test_a_failed_blank_check_of_the_data_place_is_failed_and_nothing_is_programmed(void)
 {
-    unsigned where;
-    for (where = 0U; where < 3U; where++) {
-        fee_t f;
-        const uint8_t d[8] = { 1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U };
-        const uint8_t v[40] = { 9U };
-        wflash_fake_reset();
-        start_fee(&f, FEE_READ_WRITE, true);
-        add_data_entry(BANK0, 0U, ID_B, 1U, d, 8U, 0x1FF8U);
-        /* the place of the next data is 0x1FF8 - 40 .. 0x1FF8: put one word at its start, middle or end */
-        put_word(BANK0 + 0x1FF8U - 40U + (where * 16U) + ((where == 2U) ? 4U : 0U), 0x0BADF00DU);
-        start_fee(&f, FEE_READ_WRITE, true);
-        begin();
-        TEST_ASSERT_EQUAL_INT(FEE_FAILED, do_save(&f, ID_A, 1U, v, 40U));
-        TEST_ASSERT_EQUAL_UINT(0U, g_spy.write_calls);                /* nothing is programmed there, or anywhere */
-        TEST_ASSERT_EQUAL_UINT(0U, g_spy.erase_calls);
-        TEST_ASSERT_EQUAL_HEX32(FEE_BLANK, peek(slot_of(BANK0, 1U)));
-        expect_result(&f, ID_A, FEE_NO_DATA);
-        expect_value(&f, ID_B, 1U, d, 8U);
-        assert_hygiene();
-    }
+    fee_t f;
+    const uint8_t d[8] = { 1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U };
+    const uint8_t v[40] = { 9U };
+    start_fee(&f, FEE_READ_WRITE, true);
+    add_data_entry(BANK0, 0U, ID_B, 1U, d, 8U, 0x1FF8U);
+    start_fee(&f, FEE_READ_WRITE, true);
+    begin();
+    g_spy.fail_blank_at = 1U;                                         /* the first blank check of the save is that of the place */
+    TEST_ASSERT_EQUAL_INT(FEE_FAILED, do_save(&f, ID_A, 1U, v, 40U));
+    TEST_ASSERT_EQUAL_UINT(0U, g_spy.write_calls);                    /* nothing is programmed there, or anywhere */
+    TEST_ASSERT_EQUAL_UINT(0U, g_spy.erase_calls);
+    TEST_ASSERT_EQUAL_HEX32(FEE_BLANK, peek(slot_of(BANK0, 1U)));
+    g_spy.fail_blank_at = 0U;
+    expect_result(&f, ID_A, FEE_NO_DATA);
+    expect_value(&f, ID_B, 1U, d, 8U);
+    assert_hygiene();
 }
 
 /* ============== a step that fails before VALID is good (ARC-NVM-043) ============== */
@@ -1686,9 +1684,9 @@ int main(void)
     RUN_TEST(test_requests_are_refused_when_they_cannot_be_taken);
     RUN_TEST(test_a_save_leaves_one_blank_entry_before_the_data);
     RUN_TEST(test_an_invalidation_leaves_one_blank_entry_before_the_data_too);
-    RUN_TEST(test_interim_a_save_that_does_not_fit_is_failed_at_once);
+    RUN_TEST(test_a_save_erases_nothing_until_the_bank_is_full);
     RUN_TEST(test_new_data_ends_where_the_lowest_data_begins);
-    RUN_TEST(test_interim_a_data_place_that_is_not_blank_is_failed_and_nothing_is_programmed);
+    RUN_TEST(test_a_failed_blank_check_of_the_data_place_is_failed_and_nothing_is_programmed);
     RUN_TEST(test_interim_a_program_error_gives_failed_and_a_no_and_the_old_value);
     RUN_TEST(test_interim_a_wrong_read_back_gives_failed_and_a_no_and_the_old_value);
     RUN_TEST(test_interim_a_sector_that_does_not_program_gives_failed);
