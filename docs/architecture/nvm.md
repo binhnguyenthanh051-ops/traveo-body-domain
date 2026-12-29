@@ -331,6 +331,9 @@ that comes during it waits for its end.
 More than 64 IDs can't happen with a layout that CI accepted (ARC-NVM-104). The rule makes sure that even then nothing is dropped
 and everything can be read.
 
+A save whose entry and data would not fit even in an empty bank next to the copy of all live values starts no switch either: it ends with
+`FEE_FAILED` at once. A switch could not help, and would only use up two erases.
+
 ### 5.3 A start
 
 1. Read both headers. The active bank with the higher number wins.

@@ -3,12 +3,15 @@
  *
  * The types and functions of docs/architecture/nvm.md section 2.2. In this step the start
  * (section 5.3), the read job, and in FEE_READ_WRITE mode the first format of a new chip, the
- * decisions after a power cut (section 6.2) and the save and invalidate jobs (section 5.1) work.
- * The bank switch and fee_clear come in later steps: fee_clear is refused, and a save that does
- * not fit, whose data place is not blank, or that has a failed step ends with FEE_FAILED at once.
- * Where a decision needs a clean bank (ARC-NVM-071), the start of the writing mode ends in
- * FEE_BROKEN until the bank switch is built. Fee reaches the flash only through hal_flash_if_t
- * (ARC-NVM-002) and includes no vendor header.
+ * decisions after a power cut (section 6.2), the save and invalidate jobs (section 5.1) and the
+ * bank switch (section 5.2) work. A save that does not fit, or whose data place is not blank,
+ * switches to the other bank; erases wait for fee_allow_erase (ARC-NVM-014), and fee_erase_due says
+ * whether the other bank is ready (ARC-NVM-016).
+ * Not yet built: fee_clear is refused; a step that fails in the active bank or in the target bank
+ * ends the save with FEE_FAILED at once (the second try after a failed step comes later); the old
+ * bank is erased only when the next switch needs it (not in advance). Where a decision needs a clean
+ * bank (ARC-NVM-071), the start of the writing mode ends in FEE_BROKEN. Fee reaches the flash only
+ * through hal_flash_if_t (ARC-NVM-002) and includes no vendor header.
  *
  * Calling: one task calls fee_main(); the other functions are called from that task too, there is
  * no lock inside. fee_init() touches no flash: the start runs inside fee_main(), in small steps.
@@ -116,8 +119,12 @@ typedef enum
     FEE_PH_ERASE_SECTOR,        /* one sector a step, the one with the header last */
     FEE_PH_FORMAT_WRITE,        /* bank 0 gets number 1: one program call a step ... */
     FEE_PH_FORMAT_VERIFY,       /* ... and its read back */
+    FEE_PH_OTHER_READY,         /* writing mode, the end of the start: is the bank that is not active ready? 32 bytes a step */
     FEE_PH_DONE
 } fee_phase_t;
+
+/* The index of IDs (ARC-NVM-053): the newest complete entry of each ID of the active bank. */
+#define FEE_INDEX_MAX   64U
 
 /* What the job in FEE_BUSY is. */
 typedef enum
@@ -134,8 +141,48 @@ typedef enum
     FEE_WR_PLACE_BLANK,         /* is the place of the data blank? */
     FEE_WR_PROGRAM,             /* one program call of the current step ... */
     FEE_WR_VERIFY,              /* ... and its read back */
-    FEE_WR_NO                   /* a step failed before VALID was good: the entry gets no */
+    FEE_WR_NO,                  /* a step failed before VALID was good: the entry gets no */
+    FEE_WR_SWITCH               /* the entry does not fit, or its place is not blank: the bank switch runs first (5.2) */
 } fee_wr_phase_t;
+
+/* The steps of a bank switch (nvm.md 5.2), inside a save job. One flash call each. */
+typedef enum
+{
+    FEE_SW_ERASE_DECIDED_BLANK = 0, /* the target is not ready: is its DECIDED blank? */
+    FEE_SW_ERASE_NO,                /* the no, before the erase (as ARC-NVM-067) */
+    FEE_SW_ERASE_SECTOR,            /* one sector a step, the one with the header last */
+    FEE_SW_PROGRAM,                 /* one program call of the current step (fee_sw_step_t) ... */
+    FEE_SW_VERIFY,                  /* ... and its read back */
+    FEE_SW_HEAD_BLANK,              /* an entry of the old bank is copied: its words 0 to 3 ... */
+    FEE_SW_HEAD_READ,
+    FEE_SW_DATA_BLANK,              /* ... its data is read and checked against its CRC (first pass) ... */
+    FEE_SW_DATA_READ,
+    FEE_SW_COPY_BLANK,              /* ... and read again, 32 bytes a step, to be programmed (second pass) */
+    FEE_SW_COPY_READ,
+    FEE_SW_NO                       /* a step failed after the target got its header: no into its DECIDED */
+} fee_sw_phase_t;
+
+/* What FEE_SW_PROGRAM programs. */
+typedef enum
+{
+    FEE_SWS_READY = 0,              /* the erase is done: READY of the target */
+    FEE_SWS_HEADER,                 /* the header, twice */
+    FEE_SWS_ENTRY_HEAD,             /* words 0 to 3 of a copied entry */
+    FEE_SWS_DATA,                   /* a piece of its data */
+    FEE_SWS_VALID,
+    FEE_SWS_DECIDED,                /* yes of the entry */
+    FEE_SWS_ACTIVE,                 /* every copied entry was read back */
+    FEE_SWS_BANK_DECIDED            /* yes of the bank */
+} fee_sw_step_t;
+
+/* Why a scan of the bank that is not active ended. */
+typedef enum
+{
+    FEE_RS_PENDING = 0,
+    FEE_RS_READY,                   /* READY is good, and every other word is blank */
+    FEE_RS_NOT_READY,
+    FEE_RS_ERROR                    /* a blank check failed: nothing is known (ARC-NVM-022) */
+} fee_rs_t;
 
 typedef enum
 {
@@ -254,6 +301,38 @@ typedef struct
     uint32_t              wr_off;           /* bytes of the data programmed so far */
     uint32_t              wr_head[FEE_ENTRY_HEAD_WORDS];
     bool                  wr_issued;        /* a program call of this entry was made: its place is used up */
+    bool                  wr_switched;      /* the bank was switched for this save: it does not switch twice */
+
+    /* the index of IDs of the active bank (ARC-NVM-053): the newest complete entry of each ID, in the order
+     * the IDs were first seen. About 0.5 KB. Without room for one more ID, ix_over stops every switch. */
+    uint16_t              ix_id[FEE_INDEX_MAX];
+    uint16_t              ix_slot[FEE_INDEX_MAX];   /* index of that entry in the active bank */
+    uint16_t              ix_len[FEE_INDEX_MAX];    /* bytes of its data with the padding, 0 without data */
+    uint8_t               ix_kind[FEE_INDEX_MAX];   /* fee_cand_t: DATA, LOST, INVALIDATED or DAMAGED */
+    bool                  ix_conv[FEE_INDEX_MAX];   /* during a switch: copied as lost, though the old bank has data */
+    uint8_t               ix_count;
+    bool                  ix_over;
+
+    /* the bank that is not active (ARC-NVM-016, 054) */
+    bool                  other_ready;      /* READY is good, and every other word is blank: no erase before a switch */
+    uint32_t              rs_off;           /* bytes of the scan so far */
+    bool                  rs_read;          /* the blank check of READY is done, its read is next */
+
+    /* the bank switch, inside a save job */
+    fee_sw_phase_t        sw_phase;
+    fee_sw_step_t         sw_step;
+    uint8_t               sw_target;        /* the bank that becomes active, 0 or 1 */
+    bool                  sw_touched;       /* the target got its header: a failed switch marks it no */
+    uint32_t              sw_i;             /* index position of the entry being copied */
+    uint32_t              sw_slots;         /* entries written to the target so far */
+    uint32_t              sw_low;           /* where the lowest data of the target begins */
+    uint32_t              sw_er_index;      /* sectors of the target erased so far */
+    fee_entry_t           sw_entry;         /* the entry being copied, as it goes into the target */
+    uint32_t              sw_src_place;     /* where its data is in the old bank */
+    uint32_t              sw_src_crc;       /* CRC of its data, as the old bank holds it */
+    uint32_t              sw_head[FEE_ENTRY_HEAD_WORDS];
+    uint32_t              sw_off;           /* bytes of its data passed so far */
+    uint32_t              sw_crc;           /* the CRC state over them */
 } fee_t;
 
 /* Checks the configuration, touches no flash. On anything but FEE_INIT_OK `f` is not usable. */

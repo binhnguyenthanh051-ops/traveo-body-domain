@@ -151,6 +151,31 @@ bool fee_entry_build(const fee_entry_t *e, const uint8_t *data, uint32_t out[FEE
     return true;
 }
 
+/* @impl ARC-NVM-050 : the head of a copied entry: as fee_entry_build, but the CRC of the data is known (the data is copied in
+ * pieces, so it is never whole in RAM). The kinds without data take no CRC. */
+bool fee_entry_build_crc(const fee_entry_t *e, uint32_t data_crc, uint32_t out[FEE_ENTRY_HEAD_WORDS])
+{
+    uint32_t length = 0U;
+    uint32_t place  = 0U;
+    uint32_t crc    = 0U;
+    if ((e == NULL) || (out == NULL) || !kind_is_known(e->kind)) {
+        return false;
+    }
+    if (e->kind == FEE_KIND_DATA) {
+        length = e->length;
+        place  = e->place;
+        if ((length == 0U) || (length > FEE_MAX_LENGTH) || ((place & 3U) != 0U) || (place > PLACE_MAX)) {
+            return false;
+        }
+        crc = data_crc;
+    }
+    out[0] = length | ((uint32_t)e->block_id << 16);
+    out[1] = place | ((uint32_t)e->version << 16) | ((uint32_t)e->kind << 24);
+    out[2] = crc;
+    out[3] = words_crc(out, 3U);
+    return true;
+}
+
 /* @impl ARC-NVM-031 : words 0 to 3 are good when their CRC is, and the fields make sense */
 bool fee_entry_read(const uint32_t words[FEE_ENTRY_HEAD_WORDS], fee_entry_t *out)
 {

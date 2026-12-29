@@ -83,6 +83,11 @@ bool fee_header_read(const uint32_t words[FEE_HEADER_CRC_WORDS], fee_header_t *o
  * FEE_MAX_LENGTH (DATA), a place that is not a multiple of 4 or above 0xFFFF (DATA). */
 bool fee_entry_build(const fee_entry_t *e, const uint8_t *data, uint32_t out[FEE_ENTRY_HEAD_WORDS]);
 
+/* The same words, for an entry whose data is copied in pieces: `data_crc` is the CRC of the data with its padding
+ * (as read from the entry it is copied from). It is ignored for the kinds without data. The same rules as
+ * fee_entry_build otherwise. */
+bool fee_entry_build_crc(const fee_entry_t *e, uint32_t data_crc, uint32_t out[FEE_ENTRY_HEAD_WORDS]);
+
 /* Words 0 to 3 of an entry: true if their CRC and fields are good. */
 bool fee_entry_read(const uint32_t words[FEE_ENTRY_HEAD_WORDS], fee_entry_t *out);
 
