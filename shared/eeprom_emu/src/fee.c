@@ -1,13 +1,15 @@
 /*
  * fee.c — Fee: the interface, the start, the read job, and in writing mode the first format of a
- * new chip and the save job (ADR-0028 D2, D3, D4, D6, D10, D11).
- * See fee.h and docs/architecture/nvm.md sections 2.2, 5.1 and 5.3.
+ * new chip, the decisions after a power cut and the save job (ADR-0028 D2, D3, D4, D6, D10, D11).
+ * See fee.h and docs/architecture/nvm.md sections 2.2, 5.1, 5.3 and 6.2.
  *
  * Everything runs in small steps, one flash call per fee_main(): a blank check or a read of at
  * most 32 bytes, or one program or erase call. The start reads both header copies and the marks
- * ACTIVE and DECIDED of each bank, then picks the active bank and walks its entries. Without an
- * active bank the entries decide whether there is data. In writing mode a chip without data is
- * formatted, after an erase if bank 0 is not blank. In read-only mode nothing is erased or programmed.
+ * ACTIVE and DECIDED of each bank, then picks the active bank and walks its entries (words 0 to 3,
+ * VALID and DECIDED of each). Without an active bank the entries decide whether there is data. In
+ * writing mode the start then programs yes or no into a blank DECIDED of the last entry and of the
+ * bank headers, and a chip without data is formatted, after an erase if bank 0 is not blank. In
+ * read-only mode nothing is decided, erased or programmed.
  */
 #include <stddef.h>
 
@@ -112,6 +114,8 @@ static void read_job_reset(fee_t *f)
     f->cur_head_ok  = false;
     f->cur_valid    = FEE_BLANK;
     f->cur_decided  = FEE_BLANK;
+    f->cur_dec_blank = false;
+    f->cur_dec_bad   = false;
     f->cand         = FEE_CAND_NONE;
     f->cand_entry.block_id = 0U;
     f->cand_entry.version  = 0U;
@@ -202,11 +206,20 @@ fee_init_t fee_init(fee_t *f, const fee_area_t *area, const hal_flash_if_t *flas
             f->scan[i].active_mark  = false;
             f->scan[i].decided_yes  = false;
             f->scan[i].decided_no   = false;
+            f->scan[i].decided_blank = false;
+            f->scan[i].decided_bad  = false;
             f->scan[i].trace        = false;
             f->scan[i].number       = 0U;
         }
         f->entry_count   = 0U;
         f->low_data      = area->bank_size;
+        f->walk_low      = area->bank_size;
+        f->dec_headers   = false;
+        f->walk_by_limit = false;
+        f->last_dec      = FEE_DEC_NONE;
+        f->last_limits   = false;
+        f->last_slot     = 0U;
+        f->dec_step      = 0U;
         for (i = 0U; i < sizeof f->buf; i++) {
             f->buf[i]  = 0U;
             f->wbuf[i] = 0U;
@@ -278,24 +291,104 @@ static void start_done(fee_t *f, fee_state_t state)
     f->phase = FEE_PH_DONE;
 }
 
-/* The next slot of the walk, if one still fits between the entries and the lowest data. */
+/* ---- what a power cut left open, decided once (ARC-NVM-070, 071, 072) ---- */
+
+/* Interim, until ARC-NVM-071 is built with the bank switch: a decision that needs a clean bank ends the start in
+ * BROKEN. That is the DECIDED of the last entry, or of a header that is not active by ACTIVE, when it is not
+ * blank, can't be read, and nothing else says what the entry or the bank is (a good VALID makes an entry complete
+ * whatever DECIDED holds, and a good ACTIVE makes a bank active). */
+static bool decision_is_open(const fee_t *f)
+{
+    bool open = (f->last_dec == FEE_DEC_OPEN);
+
+    if (f->dec_headers) {
+        uint32_t b;
+        for (b = 0U; b < 2U; b++) {
+            const fee_bank_scan_t *s = &f->scan[b];
+            if (s->valid && s->decided_bad && (!s->active_mark)) {
+                open = true;
+            }
+        }
+    }
+    return open;
+}
+
+/* @impl ARC-NVM-070 : in writing mode, yes or no into a blank DECIDED of the last entry and of both headers, before the
+ * first answer; each is one program call, and none is read back (a decision that can't be programmed changes nothing:
+ * the marks count as they read now) */
+/* @impl ARC-NVM-060 : a header with ACTIVE good gets yes; any other that is valid and undecided gets no, and never becomes active */
+static void decide_step(fee_t *f)
+{
+    bool programmed = false;
+
+    while ((!programmed) && (f->dec_step < 3U)) {
+        uint32_t step = f->dec_step;
+        f->dec_step++;
+        if (step == 0U) {
+            /* a no that would change which entries the walk reaches can't be settled by this start (only a damaged
+             * flash gets here: the next slot after a good entry always fits) */
+            bool settle = (f->last_dec == FEE_DEC_YES) ||
+                          ((f->last_dec == FEE_DEC_NO) && (!(f->walk_by_limit && f->last_limits)));
+            if (settle) {
+                put_le32(f->wbuf, (f->last_dec == FEE_DEC_YES) ? FEE_DECIDED_YES : FEE_DECIDED_NO);
+                (void)flash_program(f, f->area.bank_addr[f->active_bank] + f->last_slot + ENTRY_HEAD_BYTES + MARK_BYTES,
+                                    MARK_BYTES);
+                programmed = true;
+            }
+        } else if (f->dec_headers) {
+            const fee_bank_scan_t *s = &f->scan[step - 1U];
+            if (s->valid && s->decided_blank) {
+                put_le32(f->wbuf, s->active_mark ? FEE_DECIDED_YES : FEE_DECIDED_NO);
+                (void)flash_program(f, f->area.bank_addr[step - 1U] + HDR_DECIDED_OFFSET, MARK_BYTES);
+                programmed = true;
+            }
+        } else {
+            /* the header of a bank that is active by ARC-NVM-068 is not decided */
+        }
+    }
+    if (!programmed) {
+        start_done(f, FEE_IDLE);
+    }
+}
+
+/* @impl ARC-NVM-072 : read-only never gets here with anything to program: its start is over at the end of the walk */
+static void walk_end(fee_t *f, bool by_limit)
+{
+    f->walk_by_limit = by_limit;
+    if (f->mode != FEE_READ_WRITE) {
+        start_done(f, FEE_IDLE);
+    } else if (decision_is_open(f)) {
+        start_done(f, FEE_BROKEN);      /* ARC-NVM-071 comes with the bank switch */
+    } else {
+        f->dec_step = 0U;
+        f->phase    = FEE_PH_DECIDE;
+    }
+}
+
+/* The next slot of the walk, if one still fits between the entries and the lowest data that sets a limit. */
 static void entry_next(fee_t *f)
 {
     uint32_t slot_end = HDR_BYTES + ((f->entry_count + 1U) * ENTRY_BYTES);
-    if (slot_end > f->low_data) {
-        start_done(f, FEE_IDLE);
+    if (slot_end > f->walk_low) {
+        walk_end(f, true);
     } else {
         f->phase = FEE_PH_ENTRY_BLANK;
     }
 }
 
-/* This bank is the active one: its entries are walked next. */
-static void activate_bank(fee_t *f, int32_t bank)
+/* This bank is the active one: its entries are walked next. `headers`: it is active by ARC-NVM-060, so the
+ * headers are decided too; a bank that is active by ARC-NVM-068 has no marks to decide. */
+static void activate_bank(fee_t *f, int32_t bank, bool headers)
 {
     f->active_bank   = bank;
     f->active_number = f->scan[bank].number;
     f->entry_count   = 0U;
     f->low_data      = f->area.bank_size;
+    f->walk_low      = f->area.bank_size;
+    f->dec_headers   = headers;
+    f->last_dec      = FEE_DEC_NONE;
+    f->last_limits   = false;
+    f->last_slot     = 0U;
     entry_next(f);
 }
 
@@ -314,16 +407,16 @@ static void decide_active_bank(fee_t *f)
         start_done(f, FEE_BROKEN);
     } else if (a0 && a1) {
         if (s0->number > s1->number) {
-            activate_bank(f, 0);
+            activate_bank(f, 0, true);
         } else if (s1->number > s0->number) {
-            activate_bank(f, 1);
+            activate_bank(f, 1, true);
         } else {
             start_done(f, FEE_BROKEN);  /* the same number twice: they can't be told apart */
         }
     } else if (a0) {
-        activate_bank(f, 0);
+        activate_bank(f, 0, true);
     } else if (a1) {
-        activate_bank(f, 1);
+        activate_bank(f, 1, true);
     } else {
         trace_bank_begin(f, 0U);        /* no active bank: do the entries hold data? */
     }
@@ -352,32 +445,59 @@ static void header_copy_done(fee_t *f)
 }
 
 /* @impl ARC-NVM-021 : the data lies after its entry, inside the bank, below the data of all good
- * entries before it (`low_data`; it starts as the bank size). A kind without data always fits. */
-static bool entry_data_fits(uint32_t low_data, const fee_entry_t *e, uint32_t slot)
+ * entries before it that have no *no* in DECIDED (`limit`: it starts as the bank size). A kind without data
+ * always fits. */
+static bool entry_data_fits(uint32_t limit, const fee_entry_t *e, uint32_t slot)
 {
     bool ok = true;
     if (e->kind == FEE_KIND_DATA) {
         uint32_t end = (uint32_t)e->place + fee_padded_length(e->length);
-        ok = ((uint32_t)e->place >= (slot + ENTRY_BYTES)) && (end <= low_data);
+        ok = ((uint32_t)e->place >= (slot + ENTRY_BYTES)) && (end <= limit);
     }
     return ok;
 }
 
-/* @impl ARC-NVM-001 : the walk follows kinds, lengths and places, and means nothing by a block ID */
-static void judge_entry(fee_t *f)
+/* Words 0 to 3 are in the step buffer: good, and the data lies where ARC-NVM-021 allows. */
+static void walk_judge_head(fee_t *f, uint32_t slot)
 {
-    uint32_t    words[FEE_ENTRY_HEAD_WORDS];
-    fee_entry_t e;
-    uint32_t    i;
-    uint32_t    slot = HDR_BYTES + (f->entry_count * ENTRY_BYTES);
+    uint32_t words[FEE_ENTRY_HEAD_WORDS];
+    uint32_t i;
 
     for (i = 0U; i < FEE_ENTRY_HEAD_WORDS; i++) {
         words[i] = le32(&f->buf[4U * i]);
     }
-    if (fee_entry_read(words, &e) && entry_data_fits(f->low_data, &e, slot)) {
-        if (e.kind == FEE_KIND_DATA) {
-            f->low_data = e.place;
+    f->cur_head_ok = fee_entry_read(words, &f->cur_entry) && entry_data_fits(f->walk_low, &f->cur_entry, slot);
+}
+
+/* @impl ARC-NVM-001 : the walk follows kinds, lengths and places, and means nothing by a block ID */
+/* @impl ARC-NVM-021 : the data of a good entry lowers the limit for the entries after it, unless its DECIDED is no;
+ * `low_data`, where new data ends (ARC-NVM-044), is lowered by every good entry */
+/* @impl ARC-NVM-070 : what the last entry needs: yes if VALID is good, no if it is not, when DECIDED is blank */
+static void judge_entry(fee_t *f)
+{
+    uint32_t slot  = HDR_BYTES + (f->entry_count * ENTRY_BYTES);
+    uint16_t vid   = 0U;
+    bool     valid_format = fee_valid_id(f->cur_valid, &vid);
+    bool     valid_good   = valid_format && ((!f->cur_head_ok) || (vid == f->cur_entry.block_id));
+    bool     no    = (f->cur_decided == FEE_DECIDED_NO);
+
+    f->last_limits = false;
+    if (f->cur_head_ok && (f->cur_entry.kind == FEE_KIND_DATA)) {
+        if (f->cur_entry.place < f->low_data) {
+            f->low_data = f->cur_entry.place;
         }
+        if (!no) {
+            f->walk_low    = f->cur_entry.place;
+            f->last_limits = true;
+        }
+    }
+    f->last_slot = slot;
+    if (f->cur_dec_blank) {
+        f->last_dec = valid_good ? FEE_DEC_YES : FEE_DEC_NO;
+    } else if (f->cur_dec_bad && (!valid_good)) {
+        f->last_dec = FEE_DEC_OPEN;
+    } else {
+        f->last_dec = FEE_DEC_NONE;
     }
     /* a damaged entry is skipped: all entries have the same size, so it hides none after it */
     f->entry_count++;
@@ -430,7 +550,7 @@ static void trace_scan_done(fee_t *f)
     if ((!s0->trace) && (!s1->trace)) {
         no_data_found(f);
     } else if (s0->trace && (!s1->trace) && s0->valid && (s0->number == 1U) && (!s0->decided_no)) {
-        activate_bank(f, 0);
+        activate_bank(f, 0, false);
     } else {
         start_done(f, FEE_BROKEN);
     }
@@ -580,6 +700,7 @@ static void format_verify(fee_t *f)
             f->active_number = 1U;
             f->entry_count   = 0U;
             f->low_data      = f->area.bank_size;
+            f->walk_low      = f->area.bank_size;
             start_done(f, FEE_IDLE);
         } else {
             f->phase = FEE_PH_FORMAT_WRITE;
@@ -699,6 +820,7 @@ static void scan_step(fee_t *f)
         } else if (r == 0) {
             f->phase = FEE_PH_DECIDED_READ;
         } else {
+            s->decided_blank = true;
             bank_done(f);
         }
         break;
@@ -712,31 +834,77 @@ static void scan_step(fee_t *f)
             } else {
                 /* readable, but neither yes nor no */
             }
+        } else {
+            s->decided_bad = true;
         }
         bank_done(f);
         break;
     }
 }
 
-/* The walk through the entries of the active bank. */
+/* The walk through the entries of the active bank: words 0 to 3, VALID and DECIDED of each, as the read job reads them. */
+/* @impl ARC-NVM-022 : a blank check that fails ends the start in BROKEN, nothing is taken for blank */
 static void walk_step(fee_t *f)
 {
-    uint32_t slot = f->area.bank_addr[f->active_bank] + HDR_BYTES + (f->entry_count * ENTRY_BYTES);
+    uint32_t slot_off = HDR_BYTES + (f->entry_count * ENTRY_BYTES);
+    uint32_t slot     = f->area.bank_addr[f->active_bank] + slot_off;
+    int      r;
 
-    if (f->phase == FEE_PH_ENTRY_BLANK) {
-        int r = flash_blank(f, slot, ENTRY_BYTES);
+    switch (f->phase) {
+    case FEE_PH_ENTRY_BLANK:
+        r = flash_blank(f, slot, ENTRY_BYTES);
         if (r < 0) {
-            start_done(f, FEE_BROKEN);  /* ARC-NVM-022 */
+            start_done(f, FEE_BROKEN);
         } else if (r == 1) {
-            start_done(f, FEE_IDLE);    /* the first blank entry ends the entries */
+            walk_end(f, false);         /* the first blank entry ends the entries */
         } else {
             f->phase = FEE_PH_ENTRY_READ;
         }
-    } else if (flash_read(f, slot, ENTRY_HEAD_BYTES)) {
+        break;
+    case FEE_PH_ENTRY_READ:
+        f->cur_head_ok   = false;
+        f->cur_valid     = FEE_BLANK;
+        f->cur_decided   = FEE_BLANK;
+        f->cur_dec_blank = false;
+        f->cur_dec_bad   = false;
+        if (flash_read(f, slot, ENTRY_HEAD_BYTES)) {
+            walk_judge_head(f, slot_off);
+        }                               /* else damaged: its VALID may still say whose it is */
+        f->phase = FEE_PH_ENTRY_VALID_BLANK;
+        break;
+    case FEE_PH_ENTRY_VALID_BLANK:
+        r = flash_blank(f, slot + ENTRY_HEAD_BYTES, MARK_BYTES);
+        if (r < 0) {
+            start_done(f, FEE_BROKEN);
+        } else {
+            f->phase = (r == 0) ? FEE_PH_ENTRY_VALID_READ : FEE_PH_ENTRY_DECIDED_BLANK;
+        }
+        break;
+    case FEE_PH_ENTRY_VALID_READ:
+        if (flash_read(f, slot + ENTRY_HEAD_BYTES, MARK_BYTES)) {
+            f->cur_valid = le32(f->buf);
+        }
+        f->phase = FEE_PH_ENTRY_DECIDED_BLANK;
+        break;
+    case FEE_PH_ENTRY_DECIDED_BLANK:
+        r = flash_blank(f, slot + ENTRY_HEAD_BYTES + MARK_BYTES, MARK_BYTES);
+        if (r < 0) {
+            start_done(f, FEE_BROKEN);
+        } else if (r == 1) {
+            f->cur_dec_blank = true;
+            judge_entry(f);
+        } else {
+            f->phase = FEE_PH_ENTRY_DECIDED_READ;
+        }
+        break;
+    default:                            /* FEE_PH_ENTRY_DECIDED_READ */
+        if (flash_read(f, slot + ENTRY_HEAD_BYTES + MARK_BYTES, MARK_BYTES)) {
+            f->cur_decided = le32(f->buf);
+        } else {
+            f->cur_dec_bad = true;
+        }
         judge_entry(f);
-    } else {
-        f->entry_count++;               /* damaged: skip this slot */
-        entry_next(f);
+        break;
     }
 }
 
@@ -756,7 +924,14 @@ static void start_step(fee_t *f)
         break;
     case FEE_PH_ENTRY_BLANK:
     case FEE_PH_ENTRY_READ:
+    case FEE_PH_ENTRY_VALID_BLANK:
+    case FEE_PH_ENTRY_VALID_READ:
+    case FEE_PH_ENTRY_DECIDED_BLANK:
+    case FEE_PH_ENTRY_DECIDED_READ:
         walk_step(f);
+        break;
+    case FEE_PH_DECIDE:
+        decide_step(f);
         break;
     case FEE_PH_TRACE_BLANK:
     case FEE_PH_TRACE_HEAD:
@@ -886,11 +1061,16 @@ static void read_judge_slot(fee_t *f)
             }
         }
     }
+    /* @impl ARC-NVM-021 : the data of a good entry lowers the limit for the entries after it, unless DECIDED is no */
+    if (f->cur_head_ok && (f->cur_entry.kind == FEE_KIND_DATA) && (!no)) {
+        f->rd_low = f->cur_entry.place;
+    }
     read_slot_next(f);
 }
 
 /* Words 0 to 3 are in the step buffer. They count only when their CRC and fields are good and the data
- * lies where ARC-NVM-021 allows; then (and only then) the data lowers the limit for the entries after. */
+ * lies where ARC-NVM-021 allows; the data lowers the limit for the entries after only once DECIDED is known
+ * (read_judge_slot). */
 static void read_judge_head(fee_t *f)
 {
     uint32_t words[FEE_ENTRY_HEAD_WORDS];
@@ -901,9 +1081,6 @@ static void read_judge_head(fee_t *f)
         words[i] = le32(&f->buf[4U * i]);
     }
     f->cur_head_ok = fee_entry_read(words, &f->cur_entry) && entry_data_fits(f->rd_low, &f->cur_entry, slot);
-    if (f->cur_head_ok && (f->cur_entry.kind == FEE_KIND_DATA)) {
-        f->rd_low = f->cur_entry.place;
-    }
 }
 
 /* One step of the data: blank check, then read, of up to 32 bytes at the place checked in read_judge_head. */

@@ -2,11 +2,13 @@
  * fee.h — Fee, the flash EEPROM emulation between NvM and the flash (ADR-0028).
  *
  * The types and functions of docs/architecture/nvm.md section 2.2. In this step the start
- * (section 5.3), the read job, and in FEE_READ_WRITE mode the first format of a new chip and the
- * save and invalidate jobs (section 5.1) work. The bank switch, the decisions after a power cut
- * and fee_clear come in later steps: fee_clear is refused, and a save that does not fit, whose
- * data place is not blank, or that has a failed step ends with FEE_FAILED at once. Fee reaches the
- * flash only through hal_flash_if_t (ARC-NVM-002) and includes no vendor header.
+ * (section 5.3), the read job, and in FEE_READ_WRITE mode the first format of a new chip, the
+ * decisions after a power cut (section 6.2) and the save and invalidate jobs (section 5.1) work.
+ * The bank switch and fee_clear come in later steps: fee_clear is refused, and a save that does
+ * not fit, whose data place is not blank, or that has a failed step ends with FEE_FAILED at once.
+ * Where a decision needs a clean bank (ARC-NVM-071), the start of the writing mode ends in
+ * FEE_BROKEN until the bank switch is built. Fee reaches the flash only through hal_flash_if_t
+ * (ARC-NVM-002) and includes no vendor header.
  *
  * Calling: one task calls fee_main(); the other functions are called from that task too, there is
  * no lock inside. fee_init() touches no flash: the start runs inside fee_main(), in small steps.
@@ -83,6 +85,8 @@ typedef struct
     bool     active_mark;   /* ACTIVE was read and good */
     bool     decided_yes;
     bool     decided_no;
+    bool     decided_blank; /* DECIDED is blank: the writing mode may decide it (ARC-NVM-070) */
+    bool     decided_bad;   /* DECIDED is not blank, but can't be read */
     bool     trace;         /* an entry place has good words 0 to 3 or a good VALID (ARC-NVM-061) */
     uint32_t number;
 } fee_bank_scan_t;
@@ -95,8 +99,13 @@ typedef enum
     FEE_PH_ACTIVE_READ,
     FEE_PH_DECIDED_BLANK,
     FEE_PH_DECIDED_READ,
-    FEE_PH_ENTRY_BLANK,         /* the walk through the entries of the active bank */
-    FEE_PH_ENTRY_READ,
+    FEE_PH_ENTRY_BLANK,         /* the walk through the entries of the active bank: a whole entry ... */
+    FEE_PH_ENTRY_READ,          /* ... words 0 to 3 ... */
+    FEE_PH_ENTRY_VALID_BLANK,   /* ... VALID ... */
+    FEE_PH_ENTRY_VALID_READ,
+    FEE_PH_ENTRY_DECIDED_BLANK, /* ... and DECIDED */
+    FEE_PH_ENTRY_DECIDED_READ,
+    FEE_PH_DECIDE,              /* writing mode: yes or no into the DECIDED of the last entry and the headers */
     FEE_PH_TRACE_BLANK,         /* no active bank: every entry place of both banks, for a trace of data */
     FEE_PH_TRACE_HEAD,
     FEE_PH_TRACE_VALID_BLANK,
@@ -159,6 +168,15 @@ typedef enum
     FEE_CAND_DAMAGED            /* complete, but words 0 to 3 are damaged or impossible */
 } fee_cand_t;
 
+/* What the start has to program into the DECIDED of the last entry (ARC-NVM-070). */
+typedef enum
+{
+    FEE_DEC_NONE = 0,           /* nothing: DECIDED is not blank, or there is no entry */
+    FEE_DEC_YES,                /* DECIDED is blank and VALID is good */
+    FEE_DEC_NO,                 /* DECIDED is blank and VALID is not good */
+    FEE_DEC_OPEN                /* DECIDED can't be read and VALID is not good: yes or no, nobody knows (ARC-NVM-071) */
+} fee_dec_t;
+
 /* The state of one Fee. Treat it as private; `active_bank` and `active_number` may be read
  * (tests, diagnostics). */
 typedef struct
@@ -180,7 +198,14 @@ typedef struct
     uint8_t               scan_copy;        /* the header copy being read, 0 or 1 */
     fee_bank_scan_t       scan[2U];
     uint32_t              entry_count;      /* slots of the active bank passed so far */
-    uint32_t              low_data;         /* where the lowest data of good entries begins */
+    uint32_t              low_data;         /* where the lowest data of all good entries begins: new data ends here (ARC-NVM-044) */
+    uint32_t              walk_low;         /* the same without the entries with no: the limit for later entries (ARC-NVM-021) */
+    bool                  dec_headers;      /* the headers are decided too: the bank is active by ARC-NVM-060 */
+    bool                  walk_by_limit;    /* the walk ended because no slot fits any more, not at a blank slot */
+    fee_dec_t             last_dec;         /* what the last entry needs */
+    bool                  last_limits;      /* the last entry lowered walk_low */
+    uint32_t              last_slot;        /* bytes from the start of the bank to the last entry */
+    uint8_t               dec_step;         /* 0 the last entry, 1 and 2 the headers */
     uint8_t               buf[32U];         /* the step buffer: no read is longer */
     uint8_t               wbuf[32U];        /* what a program call writes; its read back is compared with it */
 
@@ -209,6 +234,8 @@ typedef struct
     fee_entry_t           cur_entry;
     uint32_t              cur_valid;        /* word 4 as read, FEE_BLANK if blank or unreadable */
     uint32_t              cur_decided;      /* word 5 as read, FEE_BLANK if blank or unreadable */
+    bool                  cur_dec_blank;    /* word 5 is blank (the start only) */
+    bool                  cur_dec_bad;      /* word 5 is not blank, but can't be read (the start only) */
     fee_cand_t            cand;
     fee_entry_t           cand_entry;
     uint32_t              rd_off;           /* bytes of the data passed so far */
