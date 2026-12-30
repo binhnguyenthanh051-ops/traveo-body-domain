@@ -7,9 +7,12 @@
  * bank switch (section 5.2) work. A save that does not fit, or whose data place is not blank,
  * switches to the other bank; erases wait for fee_allow_erase (ARC-NVM-014), and fee_erase_due says
  * whether the other bank is ready (ARC-NVM-016).
- * Not yet built: fee_clear is refused; a step that fails in the active bank or in the target bank
- * ends the save with FEE_FAILED at once (the second try after a failed step comes later); the old
- * bank is erased only when the next switch needs it (not in advance). Where a decision needs a clean
+ * A step that fails with the power on is tried once more (ARC-NVM-043, 055): a failed step of an entry
+ * gives it *no*, and the save goes on in the other bank; a failed step of a switch erases the target and
+ * runs the switch once more. Never a third try: then the save ends with FEE_FAILED, or with
+ * FEE_ERASE_NEEDED if the second try needs an erase and none is allowed.
+ * Not yet built: fee_clear is refused; the old bank is erased only when the next switch needs it
+ * (not in advance). Where a decision needs a clean
  * bank (ARC-NVM-071), the start of the writing mode ends in FEE_BROKEN. Fee reaches the flash only
  * through hal_flash_if_t (ARC-NVM-002) and includes no vendor header.
  *
@@ -301,7 +304,8 @@ typedef struct
     uint32_t              wr_off;           /* bytes of the data programmed so far */
     uint32_t              wr_head[FEE_ENTRY_HEAD_WORDS];
     bool                  wr_issued;        /* a program call of this entry was made: its place is used up */
-    bool                  wr_switched;      /* the bank was switched for this save: it does not switch twice */
+    bool                  wr_switched;      /* the bank was switched for this save (to make room): it does not switch twice for that */
+    uint8_t               wr_tries;         /* 1 the first try of the entry, 2 the second one after a failed step (ARC-NVM-043) */
 
     /* the index of IDs of the active bank (ARC-NVM-053): the newest complete entry of each ID, in the order
      * the IDs were first seen. About 0.5 KB. Without room for one more ID, ix_over stops every switch. */
@@ -323,6 +327,7 @@ typedef struct
     fee_sw_step_t         sw_step;
     uint8_t               sw_target;        /* the bank that becomes active, 0 or 1 */
     bool                  sw_touched;       /* the target got its header: a failed switch marks it no */
+    uint8_t               sw_tries;         /* 1 the first try of the switch, 2 after a failed step: erased once more (ARC-NVM-055) */
     uint32_t              sw_i;             /* index position of the entry being copied */
     uint32_t              sw_slots;         /* entries written to the target so far */
     uint32_t              sw_low;           /* where the lowest data of the target begins */

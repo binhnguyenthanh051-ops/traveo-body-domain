@@ -16,8 +16,10 @@
  * the target is erased if it is not ready (and only while erases are allowed), gets its header, a
  * copy of the newest value of every ID of the index (read twice, to check its CRC before it is
  * copied), and last ACTIVE and DECIDED. The old bank is not touched. The save then goes on in the
- * new bank. A step that fails in the switch ends the save with FEE_FAILED, and the old bank stays
- * active: the second try is a later step.
+ * new bank. A step that fails in the switch erases the target and runs the switch once more; if
+ * that fails too, the save ends with FEE_FAILED and the old bank stays active. A step that fails
+ * in an entry gives it *no* in DECIDED, and the save switches the bank and writes the entry once
+ * more in it. Never a third try (ARC-NVM-043, 055).
  */
 #include <stddef.h>
 
@@ -322,6 +324,8 @@ fee_init_t fee_init(fee_t *f, const fee_area_t *area, const hal_flash_if_t *flas
             f->sw_head[i] = 0U;
         }
         f->wr_switched = false;
+        f->wr_tries    = 1U;
+        f->sw_tries    = 1U;
         index_reset(f);
         f->other_ready  = false;
         f->rs_off       = 0U;
@@ -1395,8 +1399,8 @@ static void save_finish(fee_t *f, fee_result_t result)
     f->state  = FEE_IDLE;
 }
 
-/* @impl ARC-NVM-043 : a step failed. Before VALID is good, the entry gets no in DECIDED and the result is
- * FEE_FAILED (the switch and the second try after a failed step come in a later step). After it, the value is durable. */
+/* @impl ARC-NVM-043 : a step failed. Before VALID is good, the entry gets no in DECIDED (save_no_step), and then the save
+ * is tried once more in the other bank. After it, the value is durable. */
 static void save_failed(fee_t *f)
 {
     if (f->wr_step == FEE_WS_DECIDED) {
@@ -1548,12 +1552,20 @@ static void save_verify_step(fee_t *f)
     }
 }
 
-/* @impl ARC-NVM-043 : the entry gets no in DECIDED; whether that works or not, the result is FEE_FAILED */
+/* @impl ARC-NVM-043 : the entry gets no in DECIDED (whether that works or not), then Fee switches the bank and tries once
+ * more; a second failed try ends the save with FEE_FAILED. The switch for the second try is not "making room": it may follow
+ * a switch that did (wr_switched is cleared), and it takes the same rules (erase permission, 64 IDs, last bank, fit). */
 static void save_no_step(fee_t *f)
 {
     put_le32(f->wbuf, FEE_DECIDED_NO);
     (void)flash_program(f, f->area.bank_addr[f->active_bank] + f->wr_slot + ENTRY_HEAD_BYTES + MARK_BYTES, MARK_BYTES);
-    save_finish(f, FEE_FAILED);
+    if (f->wr_tries < 2U) {
+        f->wr_tries    = 2U;
+        f->wr_switched = false;
+        switch_begin(f);
+    } else {
+        save_finish(f, FEE_FAILED);
+    }
 }
 
 /* ---- the bank switch (nvm.md 5.2, ARC-NVM-050 to 054, 063) ---- */
@@ -1594,6 +1606,7 @@ static void switch_begin(fee_t *f)
             f->ix_conv[i] = false;
         }
         f->sw_target   = (uint8_t)(1 - f->active_bank);
+        f->sw_tries    = 1U;
         f->sw_touched  = false;
         f->sw_i        = 0U;
         f->sw_slots    = 0U;
@@ -1609,6 +1622,29 @@ static void switch_begin(fee_t *f)
     }
 }
 
+/* @impl ARC-NVM-055 : a step failed in the target bank: the first time, the target is erased and the switch runs once more
+ * from its start (whatever the erase needs, the permission too: without it the save ends with FEE_ERASE_NEEDED); the second
+ * time, the save ends with FEE_FAILED, and the old bank, never touched, stays active. Never a third try. */
+static void switch_failed(fee_t *f)
+{
+    if (f->sw_tries < 2U) {
+        uint32_t i;
+        for (i = 0U; i < FEE_INDEX_MAX; i++) {
+            f->ix_conv[i] = false;
+        }
+        f->sw_tries    = 2U;
+        f->sw_touched  = false;
+        f->sw_i        = 0U;
+        f->sw_slots    = 0U;
+        f->sw_low      = f->area.bank_size;
+        f->sw_er_index = 0U;
+        f->other_ready = false;         /* whatever the target held, it is erased now */
+        f->sw_phase    = FEE_SW_ERASE_DECIDED_BLANK;
+    } else {
+        save_finish(f, FEE_FAILED);
+    }
+}
+
 /* @impl ARC-NVM-052 : the old bank is never programmed or erased by a switch: every call below goes to the target */
 /* A step failed. Once the target has its header, it gets no first, so that a half-written ACTIVE can never make it active. */
 static void switch_fail(fee_t *f)
@@ -1616,7 +1652,7 @@ static void switch_fail(fee_t *f)
     if (f->sw_touched) {
         f->sw_phase = FEE_SW_NO;
     } else {
-        save_finish(f, FEE_FAILED);
+        switch_failed(f);
     }
 }
 
@@ -1624,7 +1660,7 @@ static void switch_no_step(fee_t *f)
 {
     put_le32(f->wbuf, FEE_DECIDED_NO);
     (void)flash_program(f, f->area.bank_addr[f->sw_target] + HDR_DECIDED_OFFSET, MARK_BYTES);
-    save_finish(f, FEE_FAILED);
+    switch_failed(f);
 }
 
 /* The target is the active bank now: everything it holds was copied and read back. The save goes on in it. */
@@ -1662,6 +1698,7 @@ static void switch_complete(fee_t *f)
     f->walk_low      = f->sw_low;
     f->other_ready   = false;           /* the old bank is dirty: it is erased by the next switch that needs it */
     f->wr_switched   = true;
+    f->wr_issued     = false;           /* an entry of the first try stays in the old bank; the entry that follows is a new one */
     f->wr_phase      = FEE_WR_PREPARE;
 }
 
@@ -1855,7 +1892,7 @@ static void switch_erase_step(fee_t *f)
     } else if (f->sw_phase == FEE_SW_ERASE_DECIDED_BLANK) {
         int r = flash_blank(f, tb + HDR_DECIDED_OFFSET, MARK_BYTES);
         if (r < 0) {
-            save_finish(f, FEE_FAILED);
+            switch_failed(f);
         } else {
             f->sw_er_index = 0U;
             f->sw_phase    = (r == 1) ? FEE_SW_ERASE_NO : FEE_SW_ERASE_SECTOR;
@@ -1867,7 +1904,7 @@ static void switch_erase_step(fee_t *f)
     } else {
         uint32_t sector = (f->sw_er_index + 1U) % sectors;                  /* 1, 2, ... and sector 0 last */
         if (f->flash->erase_sector(tb + (sector * f->flash->sector_size)) != 0) {
-            save_finish(f, FEE_FAILED);
+            switch_failed(f);
         } else {
             f->sw_er_index++;
             if (f->sw_er_index >= sectors) {
@@ -2004,7 +2041,7 @@ static void switch_step_done(fee_t *f)
     }
 }
 
-/* @impl ARC-NVM-040 : the read back of a step of the switch; a step that fails ends the save with FEE_FAILED (no second try yet) */
+/* @impl ARC-NVM-040 : the read back of a step of the switch; a step that fails is tried once more after an erase (ARC-NVM-055) */
 static void switch_verify_step(fee_t *f)
 {
     fee_vf_t v = verify_step(f);
@@ -2135,6 +2172,7 @@ static void save_job_begin(fee_t *f, uint16_t id, uint8_t version, fee_kind_t ki
     f->wr_off     = 0U;
     f->wr_issued  = false;
     f->wr_switched = false;
+    f->wr_tries   = 1U;
     f->result     = FEE_PENDING;
     f->state      = FEE_BUSY;
 }
