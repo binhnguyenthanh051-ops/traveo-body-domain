@@ -848,8 +848,10 @@ void test_a_start_without_a_cut_before_it_programs_nothing(void)
     run_job(&f);
     TEST_ASSERT_EQUAL_INT(FEE_OK, fee_result(&f));
     g_spy.fail_write_at = g_spy.write_calls + 2U;                     /* a step that fails: its entry gets no */
+    wflash_fake_break_erase(BANK1, 1);                                /* and the second try fails too: the other bank can't be erased */
     TEST_ASSERT_EQUAL_INT(FEE_FAILED, do_save(&f, ID_A, 2U, v, 20U));
     g_spy.fail_write_at = 0U;
+    wflash_fake_break_erase(BANK1, 0);
     for (i = 0U; i < 3U; i++) {
         wflash_fake_power_cycle();
         begin();

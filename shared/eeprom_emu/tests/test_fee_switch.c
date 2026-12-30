@@ -9,8 +9,9 @@
  * One call of fee_main makes at most one erase or program call, or at most 8 reads and blank checks
  * of at most 32 bytes (main_call).
  *
- * What is NOT tested here: a step that fails in the target bank is not tried a second time. It ends
- * the save with FEE_FAILED at once (test_a_failed_step_*): the second try is the next CR.
+ * A step that fails with the power on (ARC-NVM-043, 055): the spy can fail the nth program or erase call,
+ * every one from the nth on, flip a bit of the nth checked read, or of every one from the nth on in bank 1
+ * (the read back of the target). A failed step is tried once more in a clean bank, never a third time.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -62,6 +63,10 @@ typedef struct {
     unsigned fail_blank_at;     /* the nth blank check returns -1; 0 = never */
     unsigned fail_write_at;     /* the nth write returns -1 and programs nothing */
     unsigned bad_read_at;       /* the nth checked read returns data with one bit flipped */
+    unsigned fail_write_from;   /* the nth write and every one after it returns -1 and programs nothing */
+    unsigned fail_erase_at;     /* the nth erase returns -1 and erases nothing */
+    unsigned fail_erase_from;   /* the nth erase and every one after it */
+    unsigned bad_read_from;     /* the nth checked read and every one after it, in bank 1, has one bit flipped */
 } spy_t;
 
 static spy_t  g_spy;
@@ -116,6 +121,9 @@ static int spy_read_checked(uint32_t addr, uint8_t *dst, size_t len)
     if ((g_spy.bad_read_at != 0U) && (g_spy.read_calls == g_spy.bad_read_at) && (r == 0)) {
         dst[0] ^= 1U;
     }
+    if ((g_spy.bad_read_from != 0U) && (g_spy.read_calls >= g_spy.bad_read_from) && (addr >= BANK1) && (r == 0)) {
+        dst[0] ^= 1U;
+    }
     return r;
 }
 
@@ -123,7 +131,8 @@ static int spy_write(uint32_t addr, const uint8_t *src, size_t len)
 {
     g_spy.write_calls++;
     log_call('W', addr, len, word_of(src));
-    if ((g_spy.fail_write_at != 0U) && (g_spy.write_calls == g_spy.fail_write_at)) {
+    if (((g_spy.fail_write_at != 0U) && (g_spy.write_calls == g_spy.fail_write_at)) ||
+        ((g_spy.fail_write_from != 0U) && (g_spy.write_calls >= g_spy.fail_write_from))) {
         return -1;
     }
     return g_wflash_fake.write(addr, src, len);
@@ -133,6 +142,10 @@ static int spy_erase(uint32_t addr)
 {
     g_spy.erase_calls++;
     log_call('E', addr, WF_SECTOR_SIZE, 0U);
+    if (((g_spy.fail_erase_at != 0U) && (g_spy.erase_calls == g_spy.fail_erase_at)) ||
+        ((g_spy.fail_erase_from != 0U) && (g_spy.erase_calls >= g_spy.fail_erase_from))) {
+        return -1;
+    }
     return g_wflash_fake.erase_sector(addr);
 }
 
@@ -582,7 +595,6 @@ static unsigned find_k(void)
 }
 
 static char     g_ctx[96];
-static unsigned g_trap_hits;        /* cases that hit the one limit named in switch_cut_case */
 
 /* One cut of the switch at step n. true if the save was not cut at all. */
 static bool switch_cut_case(unsigned cfg, unsigned n)
@@ -642,32 +654,11 @@ static bool switch_cut_case(unsigned cfg, unsigned n)
         expect_saved(&f, ID_C, 3U, 5U);
     }
     check_and_begin();
-    if (do_save(&f, ID_B, 9U, (const uint8_t *)"xyz", 3U) == FEE_FAILED) {
-        /* THE ONE LIMIT that stays until the second try after a failed step is built (the next CR; ARC-NVM-043, 055).
-         * A cut in the first word of a record (an entry, or the header of the target) leaves that word torn. In the
-         * modes where a torn word looks blank, everything else of the record is blank too, and nobody can see the
-         * word: the walk finds a blank entry, or the target looks "ready" (READY good, all else blank). The program
-         * call at that place does not take, and the save ends with FEE_FAILED at once. This is the same for a save
-         * that does not switch. The one other call is the no of the failed record, so the save after it works. */
-        unsigned w_first = 0U;
-        unsigned w_second = 0U;
-        unsigned n_w = 0U;
-        for (i = 0U; i < g_spy.log_n; i++) {
-            if (g_log[i].op == 'W') {
-                if (n_w == 0U) { w_first = g_log[i].addr; }
-                if (n_w == 1U) { w_second = g_log[i].addr; }
-                n_w++;
-            }
-        }
-        TEST_ASSERT_EQUAL_UINT_MESSAGE(0U, g_spy.erase_calls, g_ctx);            /* nothing was erased: all looked ready */
-        TEST_ASSERT_EQUAL_UINT_MESSAGE(2U, n_w, g_ctx);                          /* the record, and its no */
-        TEST_ASSERT_TRUE_MESSAGE((w_second == (w_first + 20U)) ||                /* an entry: DECIDED is its word 5 */
-                                 ((w_first == BANK1) && (w_second == (BANK1 + 40U))), g_ctx);   /* a header: DECIDED is its word 10 */
-        g_trap_hits++;
-        expect_saved(&f, ID_A, first_ver, BIG);
-        expect_saved(&f, ID_C, 3U, 5U);
-        TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_OK, do_save(&f, ID_B, 9U, (const uint8_t *)"xyz", 3U), g_ctx);
-    }
+    /* A cut in the first word of a record (an entry, or the header of the target) leaves that word torn. In the modes where
+     * a torn word looks blank, the walk finds a blank entry, or the target looks "ready", and the program call at that place
+     * does not take: a failed step with the power on. It is tried once more in a clean bank (ARC-NVM-043, 055), so this
+     * save ends with FEE_OK in every mode, at every cut. */
+    TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_OK, do_save(&f, ID_B, 9U, (const uint8_t *)"xyz", 3U), g_ctx);
     value_of(ID_A, (uint8_t)(k + 1U), BIG, d);
     TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_OK, do_save(&f, ID_A, (uint8_t)(k + 1U), d, BIG), g_ctx);
     expect_saved(&f, ID_A, (uint8_t)(k + 1U), BIG);
@@ -684,7 +675,6 @@ void test_a_power_cut_at_every_step_of_a_switch_in_every_mode(void)
 {
     unsigned cfg;
     g_k = find_k();
-    g_trap_hits = 0U;
     for (cfg = 0U; cfg < CFG_ALL_MODES; cfg++) {
         unsigned n = 0U;
         while (!switch_cut_case(cfg, n)) {
@@ -693,11 +683,6 @@ void test_a_power_cut_at_every_step_of_a_switch_in_every_mode(void)
         }
         TEST_ASSERT_TRUE(n > 60U);                                    /* the erase of 64 sectors, and more, was cut in turn */
     }
-    /* of 28 modes and about 200 cuts each, 10 cases end in the one limit named in switch_cut_case: the cut is in the
-     * first word of a record, and the modes where a torn word looks blank can't see it. Counted, not hidden.
-     * Owner decision (review of #112, finding 1): accepted for this CR; must not be weakened. The 10 stay until the
-     * second try is built (#94); the count must stay exactly 10. */
-    TEST_ASSERT_EQUAL_UINT(10U, g_trap_hits);
 }
 
 /* ======================= the permission ======================= */
@@ -1046,9 +1031,12 @@ typedef struct {
     unsigned writes;
     unsigned reads;
     unsigned blanks;
+    unsigned erases;
 } counts_t;
 
-static unsigned g_vflip;            /* the version of ID_A whose save makes the first switch: found once */
+static unsigned g_cfg;              /* the mode of the fake (configure_fake) the images of this section are built in */
+static bool     g_revoke;           /* switch_save_with_fault takes the permission to erase away before the save */
+static unsigned g_vflip;           /* the version of ID_A whose save makes the first switch: found once */
 
 /* On a new chip: ID_B, ID_C, then ID_A in versions 1, 2, ... of 100 bytes until the bank switches. */
 static unsigned find_vflip(void)
@@ -1074,7 +1062,7 @@ static void image_for_a_switch(fee_t *f, bool ready)
 {
     unsigned v;
     if (g_vflip == 0U) { g_vflip = find_vflip(); }
-    wflash_fake_reset();
+    configure_fake(g_cfg);
     begin();
     if (ready) { put_word(BANK1 + 32U, FEE_READY); }
     start_fee(f, FEE_READ_WRITE, true);
@@ -1101,8 +1089,8 @@ static void expect_consistent(fee_t *f, fee_result_t res, uint8_t old_ver)
 {
     uint8_t new_ver = (uint8_t)(old_ver + 1U);
     uint8_t after;
-    TEST_ASSERT_TRUE((res == FEE_FAILED) || (res == FEE_OK));
-    if (res == FEE_FAILED) {
+    TEST_ASSERT_TRUE((res == FEE_FAILED) || (res == FEE_ERASE_NEEDED) || (res == FEE_OK));
+    if (res != FEE_OK) {
         expect_saved(f, ID_A, old_ver, 100U);                         /* the old value is still the answer */
         if (f->active_bank == 0) {
             /* the switch did not end: the old bank is active, and bank 1 can never become it */
@@ -1128,7 +1116,25 @@ static void expect_consistent(fee_t *f, fee_result_t res, uint8_t old_ver)
     assert_hygiene();
 }
 
-/* The save that makes the switch, with one injected fault. Returns its result. */
+/* Never a third try (ARC-NVM-055): no sector is erased more than twice in one save. */
+static void assert_at_most_two_erases_per_sector(void)
+{
+    unsigned count[2U * SECTORS];
+    unsigned i;
+    memset(count, 0, sizeof count);
+    for (i = 0U; i < g_spy.log_n; i++) {
+        if (g_log[i].op == 'E') {
+            unsigned s = (g_log[i].addr - BANK0) / WF_SECTOR_SIZE;
+            TEST_ASSERT_TRUE(s < (2U * SECTORS));
+            count[s]++;
+            TEST_ASSERT_TRUE(count[s] <= 2U);
+        }
+    }
+}
+
+/* The save that makes the switch, with one injected fault. Returns its result.
+ * kind: 'W' the kth program call fails, 'w' it and every one after it; 'E' the kth erase fails, 'e' it and every one
+ * after it; 'R' the kth checked read is wrong, 'r' it and every one after it in bank 1; 'B' the kth blank check fails. */
 static fee_result_t switch_save_with_fault(fee_t *f, unsigned *old_ver, char kind, unsigned k, bool ready, counts_t *c)
 {
     uint8_t d[100];
@@ -1136,42 +1142,137 @@ static fee_result_t switch_save_with_fault(fee_t *f, unsigned *old_ver, char kin
     image_for_a_switch(f, ready);
     *old_ver = version_of_a(f);
     value_of(ID_A, (uint8_t)(*old_ver + 1U), 100U, d);
+    if (g_revoke) { fee_allow_erase(f, false); }
     begin();
     if (kind == 'W') { g_spy.fail_write_at = k; }
+    if (kind == 'w') { g_spy.fail_write_from = k; }
+    if (kind == 'E') { g_spy.fail_erase_at = k; }
+    if (kind == 'e') { g_spy.fail_erase_from = k; }
     if (kind == 'B') { g_spy.fail_blank_at = k; }
     if (kind == 'R') { g_spy.bad_read_at = k; }
+    if (kind == 'r') { g_spy.bad_read_from = k; }
     r = do_save(f, ID_A, (uint8_t)(*old_ver + 1U), d, 100U);
     if (c != NULL) {
         c->writes = g_spy.write_calls;
         c->reads = g_spy.read_calls;
         c->blanks = g_spy.blank_calls;
+        c->erases = g_spy.erase_calls;
     }
+    assert_at_most_two_erases_per_sector();
     g_spy.fail_write_at = 0U;
+    g_spy.fail_write_from = 0U;
+    g_spy.fail_erase_at = 0U;
+    g_spy.fail_erase_from = 0U;
     g_spy.fail_blank_at = 0U;
     g_spy.bad_read_at = 0U;
+    g_spy.bad_read_from = 0U;
     return r;
 }
 
-/* @test ARC-NVM-043 : a step that fails in the target bank ends the save with FEE_FAILED at once (the second try is the next CR) */
-/* @test ARC-NVM-052 : whatever fails, ACTIVE is programmed only after every entry was read back: the old bank stays active and complete */
-void test_a_failed_step_in_the_target_bank_ends_the_save_with_failed_at_once(void)
+/* In the log of the save that was just made without a fault: the number (counted from 1, among the program calls)
+ * of the write of ACTIVE of bank 1, and the number (among the checked reads) of its read back. */
+static void find_active_in_log(unsigned *write_no, unsigned *read_no)
+{
+    unsigned i;
+    unsigned w = 0U;
+    unsigned r = 0U;
+    *write_no = 0U;
+    *read_no = 0U;
+    for (i = 0U; i < g_spy.log_n; i++) {
+        if (g_log[i].op == 'W') {
+            w++;
+            if ((g_log[i].addr == (BANK1 + 36U)) && (g_log[i].word0 == FEE_ACTIVE) && (*write_no == 0U)) { *write_no = w; }
+        }
+        if (g_log[i].op == 'R') {
+            r++;
+            if ((g_log[i].addr == (BANK1 + 36U)) && (*read_no == 0U)) { *read_no = r; }
+        }
+    }
+    TEST_ASSERT_TRUE(*write_no > 0U);
+    TEST_ASSERT_TRUE(*read_no > 0U);
+}
+
+/* The numbers (among the checked reads) of the reads of bank 1 in the log of the save just made: its read backs. */
+static unsigned bank1_reads_in_log(unsigned *at, unsigned max)
+{
+    unsigned i;
+    unsigned reads = 0U;
+    unsigned n = 0U;
+    for (i = 0U; i < g_spy.log_n; i++) {
+        if (g_log[i].op == 'R') {
+            reads++;
+            if ((g_log[i].addr >= BANK1) && (n < max)) { at[n++] = reads; }
+        }
+    }
+    return n;
+}
+
+/* One fault of `kind` at step k of the save that makes the switch: whatever failed, the second try works. */
+static void expect_second_try_works(char kind, unsigned k, bool ready, unsigned erases_without_fault)
+{
+    fee_t f;
+    counts_t c;
+    unsigned old_ver;
+    fee_result_t r;
+    (void)snprintf(g_ctx, sizeof g_ctx, "one fault: kind=%c k=%u ready=%d", kind, k, (int)ready);
+    r = switch_save_with_fault(&f, &old_ver, kind, k, ready, &c);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_OK, r, g_ctx);
+    if (kind == 'E') {
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(k + SECTORS, c.erases, g_ctx);       /* the erase that failed, then the whole bank once more */
+    } else {
+        TEST_ASSERT_TRUE_MESSAGE((c.erases == erases_without_fault) || (c.erases == (erases_without_fault + SECTORS)), g_ctx);
+    }
+    expect_consistent(&f, r, (uint8_t)old_ver);                       /* the new value, also after a reset */
+}
+
+/* @test ARC-NVM-043 : a save whose first try failed ends with FEE_OK when the switch and the second try succeed, and the value is read after a reset */
+/* @test ARC-NVM-055 : a failed step in the target bank: one erase and one more try, whatever failed: a program step, a word that reads back wrong, an erase */
+/* @test ARC-NVM-052 : whatever fails, ACTIVE is programmed only after every entry was read back */
+void test_a_failed_step_is_tried_once_more_after_one_erase(void)
 {
     unsigned ready;
+    g_cfg = 0U;
     for (ready = 0U; ready < 2U; ready++) {
         fee_t f;
         counts_t c;
         unsigned old_ver;
         unsigned k;
-        unsigned failed_seen = 0U;
+        unsigned n_verify;
+        unsigned verify_at[400];
+        unsigned e0;
+        unsigned n_writes;
         fee_result_t r = switch_save_with_fault(&f, &old_ver, 'W', 0U, ready != 0U, &c);   /* no fault: the numbers */
         TEST_ASSERT_EQUAL_INT(FEE_OK, r);
-        TEST_ASSERT_TRUE(c.writes > 8U);
-        for (k = 1U; k <= c.writes; k++) {                            /* every program call fails once */
-            r = switch_save_with_fault(&f, &old_ver, 'W', k, ready != 0U, NULL);
-            if (r == FEE_FAILED) { failed_seen++; }
-            expect_consistent(&f, r, (uint8_t)old_ver);
+        e0 = c.erases;
+        n_writes = c.writes;
+        TEST_ASSERT_EQUAL_UINT((ready != 0U) ? 0U : SECTORS, e0);
+        TEST_ASSERT_TRUE(n_writes > 8U);
+        n_verify = bank1_reads_in_log(verify_at, 400U);
+        TEST_ASSERT_TRUE(n_verify > 8U);
+        for (k = 1U; k <= n_writes; k++) {                            /* every program call fails once */
+            expect_second_try_works('W', k, ready != 0U, e0);
         }
-        TEST_ASSERT_TRUE(failed_seen > (c.writes / 2U));
+        for (k = 0U; k < n_verify; k++) {                             /* every read back of bank 1 is wrong once */
+            expect_second_try_works('R', verify_at[k], ready != 0U, e0);
+        }
+        for (k = 1U; k <= e0; k++) {                                  /* every erase fails once */
+            expect_second_try_works('E', k, false, e0);
+        }
+    }
+}
+
+/* @test ARC-NVM-055 : a blank check that fails in any step ends the save with FEE_OK or FEE_FAILED, and all last saved values are read */
+void test_a_blank_check_that_fails_in_any_step_leaves_every_value_readable(void)
+{
+    unsigned ready;
+    g_cfg = 0U;
+    for (ready = 0U; ready < 2U; ready++) {
+        fee_t f;
+        counts_t c;
+        unsigned old_ver;
+        unsigned k;
+        fee_result_t r = switch_save_with_fault(&f, &old_ver, 'B', 0U, ready != 0U, &c);
+        TEST_ASSERT_EQUAL_INT(FEE_OK, r);
         for (k = 1U; k <= c.blanks; k++) {                            /* every blank check fails once (ARC-NVM-022) */
             r = switch_save_with_fault(&f, &old_ver, 'B', k, ready != 0U, NULL);
             expect_consistent(&f, r, (uint8_t)old_ver);
@@ -1179,38 +1280,100 @@ void test_a_failed_step_in_the_target_bank_ends_the_save_with_failed_at_once(voi
     }
 }
 
-/* @test ARC-NVM-052 : a read back that differs, in any step of the target bank, is a failed step */
-void test_a_wrong_read_back_in_the_target_bank_ends_the_save_with_failed(void)
+/* One fault that does not go away from step k on: the second try fails too. */
+static void expect_second_try_fails_too(char kind, unsigned k, bool ready, bool old_bank_stays, fee_result_t want)
 {
     fee_t f;
-    counts_t c;
     unsigned old_ver;
-    unsigned k;
-    unsigned seen = 0U;
-    unsigned n_verify = 0U;
-    unsigned verify_at[400];
-    unsigned i;
-    unsigned reads = 0U;
-    fee_result_t r = switch_save_with_fault(&f, &old_ver, 'R', 0U, true, &c);
-    TEST_ASSERT_EQUAL_INT(FEE_OK, r);
-    /* which checked reads are read backs of the target bank? The log of the save above says */
-    for (i = 0U; i < g_spy.log_n; i++) {
-        if (g_log[i].op == 'R') {
-            reads++;
-            if ((g_log[i].addr >= BANK1) && (n_verify < 400U)) { verify_at[n_verify++] = reads; }
-        }
+    fee_result_t r;
+    (void)snprintf(g_ctx, sizeof g_ctx, "from the step on: kind=%c k=%u ready=%d cfg=%u", kind, k, (int)ready, g_cfg);
+    r = switch_save_with_fault(&f, &old_ver, kind, k, ready, NULL);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(want, r, g_ctx);
+    if (old_bank_stays) {
+        TEST_ASSERT_EQUAL_INT32_MESSAGE(0, f.active_bank, g_ctx);     /* the old bank stays active */
     }
-    TEST_ASSERT_TRUE(n_verify > 8U);
-    for (k = 0U; k < n_verify; k++) {
-        r = switch_save_with_fault(&f, &old_ver, 'R', verify_at[k], true, NULL);
-        if (r == FEE_FAILED) { seen++; }
-        expect_consistent(&f, r, (uint8_t)old_ver);
-    }
-    TEST_ASSERT_TRUE(seen > (n_verify / 2U));
+    expect_consistent(&f, r, (uint8_t)old_ver);                       /* all last saved values, also after a reset */
 }
 
-/* @test ARC-NVM-043 : a sector of the target bank that can't be erased or programmed ends the save with FEE_FAILED; the old bank stays active */
-void test_a_broken_sector_in_the_target_bank_ends_the_save_with_failed(void)
+/* @test ARC-NVM-055 : if the second try fails too, the save ends with FEE_FAILED, the old bank stays active, and all last saved values are read, also after a reset */
+/* @test ARC-NVM-043 : a value whose save ended with FEE_FAILED is not read after a reset, also when programming no into its DECIDED failed too (every program call fails from step k on), in every mode of the fake */
+void test_a_second_failed_try_ends_with_failed_and_the_old_bank_stays_active(void)
+{
+    unsigned cfg;
+    unsigned ready;
+    for (cfg = 0U; cfg < CFG_ALL_MODES; cfg++) {
+        g_cfg = cfg;
+        for (ready = 0U; ready < 2U; ready++) {
+            fee_t f;
+            counts_t c;
+            unsigned old_ver;
+            unsigned act_w;
+            unsigned act_r;
+            unsigned k;
+            unsigned n_verify;
+            unsigned verify_at[400];
+            unsigned n_writes;
+            fee_result_t r = switch_save_with_fault(&f, &old_ver, 'W', 0U, ready != 0U, &c);   /* no fault: the numbers */
+            TEST_ASSERT_EQUAL_INT(FEE_OK, r);
+            n_writes = c.writes;
+            find_active_in_log(&act_w, &act_r);
+            n_verify = bank1_reads_in_log(verify_at, 400U);
+            for (k = 1U; k <= n_writes; k++) {                        /* every program call fails from step k on, the no too */
+                if (k <= act_w) {
+                    expect_second_try_fails_too('w', k, ready != 0U, true, FEE_FAILED);
+                } else {                                              /* the target is active: the save in it fails, and so does the switch back */
+                    expect_second_try_fails_too('w', k, ready != 0U, false, (k < n_writes) ? FEE_FAILED : FEE_OK);
+                }
+            }
+            if (cfg == 0U) {
+                for (k = 0U; k < n_verify; k++) {                     /* every read back of the target is wrong from step k on, until ACTIVE */
+                    if (verify_at[k] <= act_r) {
+                        expect_second_try_fails_too('r', verify_at[k], ready != 0U, true, FEE_FAILED);
+                    }
+                }
+                for (k = 1U; (ready == 0U) && (k <= SECTORS); k++) { /* every erase fails from the kth on */
+                    expect_second_try_fails_too('e', k, false, true, FEE_FAILED);
+                }
+            }
+        }
+    }
+    g_cfg = 0U;
+}
+
+/* @test ARC-NVM-055 : a second try that needs an erase when none is allowed ends with FEE_ERASE_NEEDED, and all last saved values are read, also after a reset */
+void test_a_second_try_that_needs_an_erase_without_permission_ends_with_erase_needed(void)
+{
+    unsigned kind_no;
+    g_cfg = 0U;
+    for (kind_no = 0U; kind_no < 2U; kind_no++) {
+        char kind = (kind_no == 0U) ? 'W' : 'R';
+        fee_t f;
+        counts_t c;
+        unsigned old_ver;
+        unsigned k;
+        unsigned n;
+        unsigned at[400] = { 0U };
+        unsigned needed = 0U;
+        fee_result_t r = switch_save_with_fault(&f, &old_ver, 'W', 0U, true, &c);          /* the bank is ready: no erase for the first try */
+        TEST_ASSERT_EQUAL_INT(FEE_OK, r);
+        n = (kind == 'W') ? c.writes : bank1_reads_in_log(at, 400U);
+        g_revoke = true;                                              /* from now on the permission is taken away before the save */
+        for (k = 0U; k < n; k++) {
+            unsigned step = (kind == 'W') ? (k + 1U) : at[k];
+            (void)snprintf(g_ctx, sizeof g_ctx, "no permission: kind=%c step=%u", kind, step);
+            r = switch_save_with_fault(&f, &old_ver, kind, step, true, &c);
+            TEST_ASSERT_TRUE_MESSAGE((r == FEE_ERASE_NEEDED) || (r == FEE_OK), g_ctx);
+            TEST_ASSERT_EQUAL_UINT_MESSAGE(0U, c.erases, g_ctx);      /* the fake counts no erase call */
+            if (r == FEE_ERASE_NEEDED) { needed++; }
+            expect_consistent(&f, r, (uint8_t)old_ver);
+        }
+        g_revoke = false;
+        TEST_ASSERT_TRUE(needed > (n / 2U));
+    }
+}
+
+/* @test ARC-NVM-055 : a sector of the target bank that can't be erased or programmed: one erase and one more try, then FEE_FAILED; the old bank stays active */
+void test_a_broken_sector_in_the_target_bank_ends_the_save_with_failed_after_the_second_try(void)
 {
     unsigned which;
     for (which = 0U; which < 4U; which++) {
@@ -1218,6 +1381,7 @@ void test_a_broken_sector_in_the_target_bank_ends_the_save_with_failed(void)
         unsigned old_ver;
         uint8_t d[100];
         fee_result_t r;
+        g_cfg = 0U;
         image_for_a_switch(&f, which >= 2U);
         old_ver = version_of_a(&f);
         value_of(ID_A, (uint8_t)(old_ver + 1U), 100U, d);
@@ -1228,6 +1392,17 @@ void test_a_broken_sector_in_the_target_bank_ends_the_save_with_failed(void)
         begin();
         r = do_save(&f, ID_A, (uint8_t)(old_ver + 1U), d, 100U);
         TEST_ASSERT_EQUAL_INT(FEE_FAILED, r);
+        TEST_ASSERT_EQUAL_INT32(0, f.active_bank);
+        assert_at_most_two_erases_per_sector();
+        if (which < 2U) {                                             /* the sector that fails is tried twice, and not a third time */
+            unsigned i;
+            unsigned tries = 0U;
+            uint32_t bad = (which == 0U) ? (BANK1 + (5U * WF_SECTOR_SIZE)) : BANK1;
+            for (i = 0U; i < g_spy.log_n; i++) {
+                if ((g_log[i].op == 'E') && (g_log[i].addr == bad)) { tries++; }
+            }
+            TEST_ASSERT_EQUAL_UINT(2U, tries);
+        }
         wflash_fake_break_erase(BANK1 + (5U * WF_SECTOR_SIZE), 0);
         wflash_fake_break_erase(BANK1, 0);
         wflash_fake_break_program(BANK1, 0);
@@ -1662,9 +1837,11 @@ int main(void)
     RUN_TEST(test_a_bank_that_is_not_ready_needs_an_erase_before_it_is_the_target);
     RUN_TEST(test_read_only_has_no_erase_due_and_never_switches);
     RUN_TEST(test_active_comes_after_every_copied_entry_was_read_back);
-    RUN_TEST(test_a_failed_step_in_the_target_bank_ends_the_save_with_failed_at_once);
-    RUN_TEST(test_a_wrong_read_back_in_the_target_bank_ends_the_save_with_failed);
-    RUN_TEST(test_a_broken_sector_in_the_target_bank_ends_the_save_with_failed);
+    RUN_TEST(test_a_failed_step_is_tried_once_more_after_one_erase);
+    RUN_TEST(test_a_blank_check_that_fails_in_any_step_leaves_every_value_readable);
+    RUN_TEST(test_a_second_failed_try_ends_with_failed_and_the_old_bank_stays_active);
+    RUN_TEST(test_a_second_try_that_needs_an_erase_without_permission_ends_with_erase_needed);
+    RUN_TEST(test_a_broken_sector_in_the_target_bank_ends_the_save_with_failed_after_the_second_try);
     RUN_TEST(test_data_of_more_than_64_ids_starts_no_switch);
     RUN_TEST(test_in_the_last_bank_no_switch_is_started);
     RUN_TEST(test_the_switch_to_the_last_bank_number_works);
