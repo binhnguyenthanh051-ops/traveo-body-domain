@@ -298,7 +298,10 @@ switch. That is about 95 million saves over 250 000 erases per bank (from the ma
 - **[ARC-NVM-042]** A save programs nothing but its own entry and data, and erases nothing. If they don't fit, Fee switches
   the bank first (5.2). (REQ-NVM-003)
 - **[ARC-NVM-043]** If a step fails before `VALID` is good, the entry gets *no* in `DECIDED`. Fee switches the bank and
-  tries once more, then reports `FEE_FAILED`. (REQ-NVM-011)
+  tries once more, then reports `FEE_FAILED`. An entry place that is still blank after that is not used up, because a
+  search ends there: Fee blank-checks the whole entry, in a step of its own (ARC-NVM-011), and if it is blank, does not count
+  it and does not move the limit of the data. If that check fails, the next save switches the bank first (ARC-NVM-022).
+  (REQ-NVM-011)
 - **[ARC-NVM-044]** New data ends where the lowest data of all good entries begins, also of those with *no* in `DECIDED`. If that
   place is not blank, Fee programs nothing there and switches the bank. (REQ-NVM-003)
 
