@@ -145,10 +145,12 @@ finished code, and the model still lost a value.
 at the first, Fee accepts saves, and then the other bank wins. The model had shown no loss only because its random cuts almost never hit the end
 of a switch. With cuts aimed there, 37 of 34 200 runs lost a saved value, and none of 68 616 with `SETTLED`. The format can still change
 now, and not after the first release.
-**Cost:** one more word to program in each format and switch. No more space: the word was there.
-**Accepted limit:** more cuts in a row, one in each of the three marks, could still do the same. The model did not hit it in 852 823 random saves.
-**Rejected:** *a clean bank after every start that finds the old bank not erased:* no new mark, but erasing the old bank while both marks of the
-new one are half-written can lose both. *The same second mark for an entry:* the limit there is the one accepted above, and never a value
+**Cost:** one more word to program in each format and switch. No more space: the word was there. No Fee has run on hardware yet, so no
+bank without the word has to be supported.
+**Accepted limit:** three cuts in a row, in exactly these three words, could still do the same, if all three look good at one start and blank
+at a later one. Another mark would only move the limit one cut further. The model did not hit it in 852 823 random saves.
+**Rejected:** *erase the old bank at every start that finds it not erased:* no new mark, but it doesn't help: in the model 31 of 34 272
+runs with two aimed cuts still lost a saved value. *The same second mark for an entry:* the limit there is the one accepted above, and never a value
 that was reported as saved.
 
 ### D11. The bootloader only reads, and what it reads is frozen
