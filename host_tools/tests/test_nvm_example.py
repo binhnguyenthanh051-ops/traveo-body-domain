@@ -8,7 +8,7 @@ import struct
 import zlib
 
 PAGE = pathlib.Path(__file__).resolve().parents[2] / "docs" / "architecture" / "nvm.md"
-YES, BLANK = 0x5E771ED0, 0xFFFFFFFF
+YES = 0x5E771ED0
 
 
 def words(*values):
@@ -29,7 +29,7 @@ def example(name):
 
 def test_the_bank_header():
     copy = with_crc(0x46454531, 7, 0x2000)
-    assert example("bank header") == copy * 2 + words(0x52454459, 0xAC71AC71, YES, BLANK)
+    assert example("bank header") == copy * 2 + words(0x52454459, 0xAC71AC71, YES, YES)
 
 
 def test_an_entry_with_data():
