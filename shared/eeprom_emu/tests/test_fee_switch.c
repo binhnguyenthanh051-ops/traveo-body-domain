@@ -2141,7 +2141,31 @@ void test_a_value_taken_as_lost_in_the_first_try_only_is_not_lost_after_the_seco
         (void)snprintf(g_ctx, sizeof g_ctx, "bad read %u, ACTIVE fails (program call %u)", at[k], act);
         r = conv_case(&f, at[k], act, &old_ver);                      /* and a later step fails: the switch runs once more */
         TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_OK, r, g_ctx);
-        expect_consistent(&f, r, (uint8_t)old_ver);                   /* B and C are not lost, also after a reset */
+        expect_saved(&f, ID_B, 7U, 3U);                               /* B and C are not lost, and the new value of A is there */
+        expect_saved(&f, ID_C, 3U, 5U);
+        expect_saved(&f, ID_A, (uint8_t)(old_ver + 1U), 100U);
+        {
+            /* The flag only shows in the next switch, which copies by the index: save ID_A until the bank switches once more.
+             * (No save of B or C: a new save of an ID would give its index entry back the right kind.) */
+            int      bank0 = f.active_bank;
+            unsigned n = 0U;
+            uint8_t  v = (uint8_t)(old_ver + 10U);
+            while ((f.active_bank == bank0) && (n < 120U)) {
+                v++;
+                save_saved(&f, ID_A, v, 100U);
+                n++;
+            }
+            TEST_ASSERT_TRUE_MESSAGE(f.active_bank != bank0, g_ctx);
+            expect_saved(&f, ID_B, 7U, 3U);                           /* the value is still there after the second try and one more switch */
+            expect_saved(&f, ID_C, 3U, 5U);
+            wflash_fake_power_cycle();
+            check_and_begin();
+            start_fee(&f, FEE_READ_WRITE, true);
+            expect_saved(&f, ID_B, 7U, 3U);
+            expect_saved(&f, ID_C, 3U, 5U);
+            expect_saved(&f, ID_A, v, 100U);
+            assert_hygiene();
+        }
     }
     TEST_ASSERT_TRUE(conversions > 0U);
 }

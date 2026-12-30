@@ -325,6 +325,8 @@ fee_init_t fee_init(fee_t *f, const fee_area_t *area, const hal_flash_if_t *flas
         }
         f->wr_switched = false;
         f->wr_tries    = 1U;
+        f->wr_result   = FEE_PENDING;
+        f->wr_must_switch = false;
         f->sw_tries    = 1U;
         index_reset(f);
         f->other_ready  = false;
@@ -1382,7 +1384,7 @@ static void read_step(fee_t *f)
 
 /* The job ends. An entry of which a program call was made is used up, whatever the result; its data,
  * if it was programmed, lowers the limit for the next one. */
-static void save_finish(fee_t *f, fee_result_t result)
+static void save_end(fee_t *f, fee_result_t result)
 {
     if (f->wr_issued) {
         if (result == FEE_OK) {
@@ -1397,6 +1399,36 @@ static void save_finish(fee_t *f, fee_result_t result)
     }
     f->result = result;
     f->state  = FEE_IDLE;
+}
+
+/* @impl ARC-NVM-043 : a save that ends without FEE_OK, with a program call made for its entry, first looks whether the place of
+ * the entry is still blank (a worn sector may have taken nothing, not even the no): then it is not used up, because every search
+ * ends at a blank entry and would never see what is saved behind it. The check is a step of its own (ARC-NVM-011). */
+static void save_finish(fee_t *f, fee_result_t result)
+{
+    if (f->wr_issued && (result != FEE_OK)) {
+        f->wr_result = result;
+        f->wr_phase  = FEE_WR_ENTRY_BLANK;
+    } else {
+        save_end(f, result);
+    }
+}
+
+/* @impl ARC-NVM-043 : blank: the entry is not counted, and nothing lowers `low_data`. Not blank: it is used up, as before.
+ * @impl ARC-NVM-022 : the check fails: nothing is known about the place, so it is used up, and the next save switches the bank first */
+static void save_entry_blank_step(fee_t *f)
+{
+    uint32_t bank = f->area.bank_addr[f->active_bank];
+    int      r    = flash_blank(f, bank + f->wr_slot, ENTRY_BYTES);
+
+    if (r == 1) {
+        f->wr_issued = false;
+    } else if (r < 0) {
+        f->wr_must_switch = true;
+    } else {
+        /* not blank: used up */
+    }
+    save_end(f, f->wr_result);
 }
 
 /* @impl ARC-NVM-043 : a step failed. Before VALID is good, the entry gets no in DECIDED (save_no_step), and then the save
@@ -1425,7 +1457,7 @@ static void save_prepare(fee_t *f)
     uint32_t    need_end = slot + (2U * ENTRY_BYTES);               /* this entry, and one blank entry */
     fee_entry_t e;
 
-    if ((f->low_data < padded) || ((f->low_data - padded) < need_end)) {
+    if (f->wr_must_switch || (f->low_data < padded) || ((f->low_data - padded) < need_end)) {
         switch_begin(f);
         return;
     }
@@ -1698,6 +1730,7 @@ static void switch_complete(fee_t *f)
     f->walk_low      = f->sw_low;
     f->other_ready   = false;           /* the old bank is dirty: it is erased by the next switch that needs it */
     f->wr_switched   = true;
+    f->wr_must_switch = false;          /* the new bank has no entry of which the place is in doubt */
     f->wr_issued     = false;           /* an entry of the first try stays in the old bank; the entry that follows is a new one */
     f->wr_phase      = FEE_WR_PREPARE;
 }
@@ -2108,6 +2141,9 @@ static void save_step(fee_t *f)
         break;
     case FEE_WR_SWITCH:
         switch_step(f);
+        break;
+    case FEE_WR_ENTRY_BLANK:
+        save_entry_blank_step(f);
         break;
     default:                            /* FEE_WR_NO */
         save_no_step(f);

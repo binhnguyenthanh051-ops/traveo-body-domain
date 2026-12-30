@@ -145,6 +145,7 @@ typedef enum
     FEE_WR_PROGRAM,             /* one program call of the current step ... */
     FEE_WR_VERIFY,              /* ... and its read back */
     FEE_WR_NO,                  /* a step failed before VALID was good: the entry gets no */
+    FEE_WR_ENTRY_BLANK,         /* the save ends without a good entry: is its place still blank? (ARC-NVM-043) */
     FEE_WR_SWITCH               /* the entry does not fit, or its place is not blank: the bank switch runs first (5.2) */
 } fee_wr_phase_t;
 
@@ -306,6 +307,8 @@ typedef struct
     bool                  wr_issued;        /* a program call of this entry was made: its place is used up */
     bool                  wr_switched;      /* the bank was switched for this save (to make room): it does not switch twice for that */
     uint8_t               wr_tries;         /* 1 the first try of the entry, 2 the second one after a failed step (ARC-NVM-043) */
+    fee_result_t          wr_result;        /* what the save ends with, while the place of its entry is checked (FEE_WR_ENTRY_BLANK) */
+    bool                  wr_must_switch;   /* the place after the last entry is not known to be blank: the next save switches first (ARC-NVM-022) */
 
     /* the index of IDs of the active bank (ARC-NVM-053): the newest complete entry of each ID, in the order
      * the IDs were first seen. About 0.5 KB. Without room for one more ID, ix_over stops every switch. */
