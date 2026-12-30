@@ -1818,9 +1818,342 @@ void test_values_of_only_ff_survive_a_switch(void)
     assert_hygiene();
 }
 
+/* ======================= what a failed save leaves behind (Inspector, rework of PR 113) ======================= */
+
+#define WORN_IDS 3U
+
+static const uint16_t g_worn_id[WORN_IDS] = { ID_B, ID_C, ID_D };
+
+/* The state of the IDs of one case: the last version that a save ended with FEE_OK for (0: none). */
+typedef struct {
+    uint8_t ver[WORN_IDS];
+} worn_state_t;
+
+static unsigned worn_index(uint16_t id)
+{
+    unsigned i;
+    unsigned at = 0U;
+    for (i = 0U; i < WORN_IDS; i++) {
+        if (g_worn_id[i] == id) { at = i; }
+    }
+    return at;
+}
+
+/* Every value a save ended with FEE_OK for is read, an ID with no such save has no data. */
+static void worn_expect_all(fee_t *f, const worn_state_t *s)
+{
+    unsigned i;
+    for (i = 0U; i < WORN_IDS; i++) {
+        if (s->ver[i] == 0U) {
+            expect_result(f, g_worn_id[i], FEE_NO_DATA);
+        } else {
+            expect_saved(f, g_worn_id[i], s->ver[i], 4U);
+        }
+    }
+}
+
+/* A save of 4 bytes of the ID, one after the other. A save that ends with FEE_OK is read at once. */
+static fee_result_t worn_save(fee_t *f, worn_state_t *s, uint16_t id, uint8_t version)
+{
+    uint8_t d[4];
+    fee_result_t r;
+    value_of(id, version, 4U, d);
+    r = do_save(f, id, version, d, 4U);
+    if (r == FEE_OK) {
+        s->ver[worn_index(id)] = version;
+    }
+    worn_expect_all(f, s);
+    return r;
+}
+
+/* On a new chip: `pre` saves, then the sector of bank 0 that the next entry starts in is worn (it can't be programmed). */
+static unsigned worn_chip(fee_t *f, worn_state_t *s, unsigned pre)
+{
+    unsigned i;
+    unsigned sector = (ENTRY0 + (ENTRY_BYTES * pre)) / WF_SECTOR_SIZE;
+    memset(s, 0, sizeof *s);
+    configure_fake(0U);
+    begin();
+    start_fee(f, FEE_READ_WRITE, true);
+    for (i = 0U; i < pre; i++) {
+        (void)worn_save(f, s, g_worn_id[i % WORN_IDS], (uint8_t)(i + 1U));
+    }
+    wflash_fake_break_program(BANK0 + (sector * WF_SECTOR_SIZE), 1);
+    return sector;
+}
+
+static void worn_unwear(void)
+{
+    unsigned s;
+    for (s = 0U; s < 8U; s++) {
+        wflash_fake_break_program(BANK0 + (s * WF_SECTOR_SIZE), 0);
+        wflash_fake_break_erase(BANK1 + (s * WF_SECTOR_SIZE), 0);
+    }
+}
+
+/* @test ARC-NVM-043 : an entry place that is still blank after a failed save is not used up, because a search ends there: every save that ended with FEE_OK is read at once and after a reset */
+/* @test ARC-NVM-011 : the blank check of the entry is a step of its own: main_call checks one flash call a step */
+void test_an_entry_place_that_is_still_blank_after_a_failed_save_is_not_used_up(void)
+{
+    unsigned mode;
+    unsigned pre;
+    for (mode = 0U; mode < 2U; mode++) {           /* 0: no permission to erase, 1: the other bank can't be erased */
+        for (pre = 0U; pre < 15U; pre++) {
+            fee_t f;
+            worn_state_t s;
+            unsigned j;
+            unsigned failed = 0U;
+            (void)worn_chip(&f, &s, pre);
+            if (mode == 0U) {
+                fee_allow_erase(&f, false);
+            } else {
+                wflash_fake_break_erase(BANK1, 1);
+            }
+            for (j = 0U; j < 6U; j++) {
+                unsigned n0 = f.entry_count;
+                bool blank_before = g_wflash_fake.blank_check(BANK0 + ENTRY0 + (ENTRY_BYTES * n0), ENTRY_BYTES) == 1;
+                fee_result_t r;
+                (void)snprintf(g_ctx, sizeof g_ctx, "mode=%u pre=%u save=%u", mode, pre, j);
+                r = worn_save(&f, &s, g_worn_id[j % WORN_IDS], (uint8_t)(100U + j));
+                if (r != FEE_OK) {
+                    failed++;
+                    TEST_ASSERT_EQUAL_INT_MESSAGE((mode == 0U) ? FEE_ERASE_NEEDED : FEE_FAILED, r, g_ctx);
+                    if (blank_before && (f.active_bank == 0) &&
+                        (g_wflash_fake.blank_check(BANK0 + ENTRY0 + (ENTRY_BYTES * n0), ENTRY_BYTES) == 1)) {
+                        TEST_ASSERT_EQUAL_UINT_MESSAGE(n0, f.entry_count, g_ctx);      /* a blank place is not used up */
+                    }
+                }
+            }
+            TEST_ASSERT_TRUE_MESSAGE(failed > 0U, g_ctx);
+            wflash_fake_power_cycle();
+            check_and_begin();
+            start_fee(&f, FEE_READ_WRITE, true);
+            worn_expect_all(&f, &s);                                   /* every save with FEE_OK is read after a reset */
+            assert_hygiene();
+            worn_unwear();
+        }
+    }
+}
+
+/* One failed save in a worn sector with no permission to erase; the check of its entry place fails when `fail_nth` is
+ * not 0 (the nth blank check of the save). Then the permission is given, and the next save is made. Returns the number of
+ * blank checks of the failed save, and the number of the last one is the entry. */
+static unsigned entry_check_case(unsigned pre, unsigned fail_nth, bool *switched)
+{
+    fee_t f;
+    worn_state_t s;
+    unsigned blanks;
+    uint8_t d[4];
+    fee_result_t r;
+    (void)worn_chip(&f, &s, pre);
+    fee_allow_erase(&f, false);
+    value_of(ID_D, 50U, 4U, d);
+    begin();
+    g_spy.fail_blank_at = fail_nth;
+    r = do_save(&f, ID_D, 50U, d, 4U);
+    g_spy.fail_blank_at = 0U;
+    blanks = g_spy.blank_calls;
+    (void)snprintf(g_ctx, sizeof g_ctx, "pre=%u fail_nth=%u", pre, fail_nth);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_ERASE_NEEDED, r, g_ctx);
+    TEST_ASSERT_TRUE_MESSAGE(blanks > 0U, g_ctx);
+    TEST_ASSERT_EQUAL_CHAR_MESSAGE('B', g_log[g_spy.log_n - 1U].op, g_ctx);                 /* the last call is the check of the entry */
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(ENTRY_BYTES, g_log[g_spy.log_n - 1U].len, g_ctx);
+    if (fail_nth != 0U) {
+        fee_allow_erase(&f, true);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_OK, worn_save(&f, &s, ID_D, 51U), g_ctx);
+        *switched = (f.active_bank == 1);
+        wflash_fake_power_cycle();
+        check_and_begin();
+        start_fee(&f, FEE_READ_WRITE, true);
+        worn_expect_all(&f, &s);
+        assert_hygiene();
+    }
+    worn_unwear();
+    return blanks;
+}
+
+/* @test ARC-NVM-022 : if the blank check of the entry place fails, the place is not known to be blank: the next save switches the bank first */
+void test_a_blank_check_of_the_entry_that_fails_makes_the_next_save_switch_first(void)
+{
+    unsigned pre;
+    for (pre = 0U; pre < 15U; pre++) {
+        bool switched = false;
+        unsigned blanks = entry_check_case(pre, 0U, &switched);        /* no fault: the number of the check of the entry */
+        (void)entry_check_case(pre, blanks, &switched);                /* it fails */
+        TEST_ASSERT_TRUE_MESSAGE(switched, g_ctx);
+    }
+}
+
+/* A save of ID_A whose try fails in a sector of the entry area of both banks that can't be programmed:
+ * the head of the entry goes to slot 3 of the bank it is tried in. */
+static unsigned heads_at_slot_3(void)
+{
+    unsigned i;
+    unsigned n = 0U;
+    for (i = 0U; i < g_spy.log_n; i++) {
+        if ((g_log[i].op == 'W') && (g_log[i].len == 16U) &&
+            ((g_log[i].addr == (BANK0 + ENTRY0 + (3U * ENTRY_BYTES))) || (g_log[i].addr == (BANK1 + ENTRY0 + (3U * ENTRY_BYTES))))) {
+            n++;
+        }
+    }
+    return n;
+}
+
+/* @test ARC-NVM-043 : a save is tried twice, never a third time: with the entry area of both banks worn there are two heads, and the save ends with FEE_FAILED */
+void test_an_entry_is_tried_twice_and_never_a_third_time(void)
+{
+    unsigned ready;
+    for (ready = 0U; ready < 2U; ready++) {
+        fee_t f;
+        unsigned old_ver;
+        uint8_t d[100];
+        fee_result_t r;
+        g_cfg = 0U;
+        image_for_a_switch(&f, ready != 0U);
+        old_ver = version_of_a(&f);
+        value_of(ID_A, (uint8_t)(old_ver + 1U), 100U, d);
+        wflash_fake_break_program(BANK1 + WF_SECTOR_SIZE, 1);          /* slot 3 (120 to 143) runs into sector 1 */
+        wflash_fake_break_program(BANK0 + WF_SECTOR_SIZE, 1);
+        begin();
+        r = do_save(&f, ID_A, (uint8_t)(old_ver + 1U), d, 100U);
+        (void)snprintf(g_ctx, sizeof g_ctx, "ready=%u", ready);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_FAILED, r, g_ctx);
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(2U, heads_at_slot_3(), g_ctx);
+        assert_at_most_two_erases_per_sector();
+        wflash_fake_break_program(BANK1 + WF_SECTOR_SIZE, 0);
+        wflash_fake_break_program(BANK0 + WF_SECTOR_SIZE, 0);
+        expect_saved(&f, ID_A, (uint8_t)old_ver, 100U);
+        expect_saved(&f, ID_B, 7U, 3U);
+        expect_saved(&f, ID_C, 3U, 5U);
+        wflash_fake_power_cycle();
+        check_and_begin();
+        start_fee(&f, FEE_READ_WRITE, true);
+        expect_saved(&f, ID_A, (uint8_t)old_ver, 100U);
+        expect_saved(&f, ID_B, 7U, 3U);
+        expect_saved(&f, ID_C, 3U, 5U);
+        assert_hygiene();
+    }
+}
+
+/* @test ARC-NVM-043 : every save gets its own second try, not only the first failed one */
+void test_every_save_gets_a_second_try(void)
+{
+    unsigned ready;
+    for (ready = 0U; ready < 2U; ready++) {
+        fee_t f;
+        unsigned old_ver;
+        uint8_t d[100];
+        fee_result_t r;
+        g_cfg = 0U;
+        image_for_a_switch(&f, ready != 0U);
+        old_ver = version_of_a(&f);
+        value_of(ID_A, (uint8_t)(old_ver + 1U), 100U, d);
+        wflash_fake_break_program(BANK1 + WF_SECTOR_SIZE, 1);          /* the first try, in bank 1, fails; the second one, in bank 0, works */
+        begin();
+        r = do_save(&f, ID_A, (uint8_t)(old_ver + 1U), d, 100U);
+        (void)snprintf(g_ctx, sizeof g_ctx, "ready=%u first save", ready);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_OK, r, g_ctx);
+        TEST_ASSERT_EQUAL_INT32(0, f.active_bank);
+        wflash_fake_break_program(BANK1 + WF_SECTOR_SIZE, 0);
+        value_of(ID_A, (uint8_t)(old_ver + 2U), 100U, d);
+        begin();
+        g_spy.fail_write_at = 1U;                                      /* the head of the next save fails once */
+        r = do_save(&f, ID_A, (uint8_t)(old_ver + 2U), d, 100U);
+        g_spy.fail_write_at = 0U;
+        (void)snprintf(g_ctx, sizeof g_ctx, "ready=%u second save", ready);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_OK, r, g_ctx);              /* it has its own second try */
+        expect_saved(&f, ID_A, (uint8_t)(old_ver + 2U), 100U);
+        wflash_fake_power_cycle();
+        check_and_begin();
+        start_fee(&f, FEE_READ_WRITE, true);
+        expect_saved(&f, ID_A, (uint8_t)(old_ver + 2U), 100U);
+        expect_saved(&f, ID_B, 7U, 3U);
+        expect_saved(&f, ID_C, 3U, 5U);
+        assert_hygiene();
+    }
+}
+
+/* The save that makes the switch, with a wrong checked read number `bad_read` and a failing program call number `fail_write`. */
+static fee_result_t conv_case(fee_t *f, unsigned bad_read, unsigned fail_write, unsigned *old_ver)
+{
+    uint8_t d[100];
+    fee_result_t r;
+    g_cfg = 0U;
+    image_for_a_switch(f, true);
+    *old_ver = version_of_a(f);
+    value_of(ID_A, (uint8_t)(*old_ver + 1U), 100U, d);
+    begin();
+    g_spy.bad_read_at = bad_read;
+    g_spy.fail_write_at = fail_write;
+    r = do_save(f, ID_A, (uint8_t)(*old_ver + 1U), d, 100U);
+    g_spy.bad_read_at = 0U;
+    g_spy.fail_write_at = 0U;
+    return r;
+}
+
+/* The number (among the program calls) of the write of ACTIVE of bank 1 in the log of the save just made, 0 if none. */
+static unsigned active_write_no(void)
+{
+    unsigned i;
+    unsigned w = 0U;
+    for (i = 0U; i < g_spy.log_n; i++) {
+        if (g_log[i].op == 'W') {
+            w++;
+            if ((g_log[i].addr == (BANK1 + 36U)) && (g_log[i].word0 == FEE_ACTIVE)) { return w; }
+        }
+    }
+    return 0U;
+}
+
+/* @test ARC-NVM-055 : a value taken as lost in the first try only (one bad read) is copied again in the second one: the flag of the first try is not kept */
+void test_a_value_taken_as_lost_in_the_first_try_only_is_not_lost_after_the_second(void)
+{
+    fee_t f;
+    unsigned old_ver;
+    unsigned k;
+    unsigned n_reads;
+    unsigned at[400];
+    unsigned conversions = 0U;
+    fee_result_t r = conv_case(&f, 0U, 0U, &old_ver);
+    TEST_ASSERT_EQUAL_INT(FEE_OK, r);
+    {
+        unsigned i;
+        unsigned reads = 0U;
+        n_reads = 0U;
+        for (i = 0U; i < g_spy.log_n; i++) {
+            if (g_log[i].op == 'R') {
+                reads++;
+                if ((g_log[i].addr < BANK1) && (n_reads < 400U)) { at[n_reads++] = reads; }
+            }
+        }
+    }
+    TEST_ASSERT_TRUE(n_reads > 4U);
+    for (k = 0U; k < n_reads; k++) {                                  /* every read of the old bank is wrong once */
+        unsigned act;
+        bool lost;
+        uint8_t buf[8];
+        r = conv_case(&f, at[k], 0U, &old_ver);                       /* one bad read: maybe a value is copied as lost */
+        act = active_write_no();
+        if ((r != FEE_OK) || (act == 0U)) { continue; }
+        lost = (do_read(&f, ID_B, buf, (uint16_t)sizeof buf) == FEE_LOST) || (do_read(&f, ID_C, buf, (uint16_t)sizeof buf) == FEE_LOST);
+        if (!lost) { continue; }
+        conversions++;
+        (void)snprintf(g_ctx, sizeof g_ctx, "bad read %u, ACTIVE fails (program call %u)", at[k], act);
+        r = conv_case(&f, at[k], act, &old_ver);                      /* and a later step fails: the switch runs once more */
+        TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_OK, r, g_ctx);
+        expect_consistent(&f, r, (uint8_t)old_ver);                   /* B and C are not lost, also after a reset */
+    }
+    TEST_ASSERT_TRUE(conversions > 0U);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_an_entry_place_that_is_still_blank_after_a_failed_save_is_not_used_up);
+    RUN_TEST(test_a_blank_check_of_the_entry_that_fails_makes_the_next_save_switch_first);
+    RUN_TEST(test_an_entry_is_tried_twice_and_never_a_third_time);
+    RUN_TEST(test_every_save_gets_a_second_try);
+    RUN_TEST(test_a_value_taken_as_lost_in_the_first_try_only_is_not_lost_after_the_second);
     RUN_TEST(test_64_ids_with_data_and_an_invalidated_one_still_switch);
     RUN_TEST(test_data_that_fails_its_crc_is_copied_as_lost);
     RUN_TEST(test_a_lost_value_keeps_its_version_in_the_next_switch);
