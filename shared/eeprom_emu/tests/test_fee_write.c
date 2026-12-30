@@ -10,9 +10,9 @@
  * no call at all in the spare 1 KB. One call of fee_main makes at most one erase or program call,
  * or at most 8 reads and blank checks of at most 32 bytes (main_call).
  *
- * Tests whose name starts with test_interim_ describe what a save does until the second try after a
- * failed step is built (the next CR): a step that fails before VALID is good ends it with FEE_FAILED at
- * once. The bank switch itself is tested in test_fee_switch.c.
+ * A step of a save that fails before VALID is good gives the entry *no* in DECIDED, and the save goes on in
+ * the other bank (the second try, ARC-NVM-043): a switch, tested in test_fee_switch.c. Here the tests of the
+ * first try: what the entry in the old bank holds, and that a second try that fails too leaves the old value.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -62,7 +62,8 @@ typedef struct {
     unsigned fail_blank_at;     /* the nth blank check (counted since begin) returns -1; 0 = never */
     unsigned fail_write_at;     /* the nth write returns -1 and programs nothing */
     unsigned bad_read_at;       /* the nth checked read returns data with one bit flipped */
-    unsigned err_idx;           /* log index of the failed blank check */
+    unsigned fail_write_from;   /* the nth write and every one after it returns -1 and programs nothing */
+    unsigned err_idx;          /* log index of the failed blank check */
     bool     err_set;
 } spy_t;
 
@@ -127,7 +128,8 @@ static int spy_write(uint32_t addr, const uint8_t *src, size_t len)
 {
     g_spy.write_calls++;
     log_call('W', addr, len, word_of(src));
-    if ((g_spy.fail_write_at != 0U) && (g_spy.write_calls == g_spy.fail_write_at)) {
+    if (((g_spy.fail_write_at != 0U) && (g_spy.write_calls == g_spy.fail_write_at)) ||
+        ((g_spy.fail_write_from != 0U) && (g_spy.write_calls >= g_spy.fail_write_from))) {
         return -1;
     }
     return g_wflash_fake.write(addr, src, len);
@@ -1210,70 +1212,173 @@ static void with_old_value(fee_t *f, uint8_t old[5])
     save_ok(f, ID_A, 1U, old, 5U);
 }
 
-/* @test ARC-NVM-043 : a program error before VALID is good: FEE_FAILED, no in DECIDED, the old value is read */
-/* @test ARC-NVM-042 : and no erase, until the bank switch is built */
-void test_interim_a_program_error_gives_failed_and_a_no_and_the_old_value(void)
+/* The second try worked: the entry of the first try holds *no*, the other bank was erased once, whole, and holds
+ * the new value, in the session and after a reset; the next save works. */
+static void expect_second_try_in_bank_1(fee_t *f, fee_result_t r, const uint8_t old[5], const uint8_t nw[5])
+{
+    uint32_t slot = slot_of(BANK0, 1U);
+    TEST_ASSERT_EQUAL_INT(FEE_OK, r);
+    TEST_ASSERT_EQUAL_HEX32(FEE_DECIDED_NO, peek(slot + 20U));        /* the entry of the first try */
+    TEST_ASSERT_EQUAL_UINT(SECTORS, g_spy.erase_calls);               /* one erase of the other bank, and nothing else */
+    TEST_ASSERT_EQUAL_INT32(1, f->active_bank);
+    expect_value(f, ID_A, 2U, nw, 5U);
+    g_spy.fail_write_at = 0U;
+    g_spy.bad_read_at = 0U;
+    (void)old;
+    wflash_fake_power_cycle();                                        /* also after a reset */
+    start_fee(f, FEE_READ_WRITE, true);
+    TEST_ASSERT_EQUAL_INT32(1, f->active_bank);
+    expect_value(f, ID_A, 2U, nw, 5U);
+    save_ok(f, ID_A, 3U, old, 5U);                                    /* and the next save goes on */
+    expect_value(f, ID_A, 3U, old, 5U);
+    assert_hygiene();
+}
+
+/* @test ARC-NVM-043 : a program error before VALID is good: the entry gets no, Fee switches the bank and tries once more: FEE_OK, the new value, also after a reset */
+/* @test ARC-NVM-042 : the entry of the first try is not erased or programmed again: only the other bank is erased */
+void test_a_program_error_before_valid_is_good_is_tried_again_in_the_other_bank(void)
 {
     unsigned k;
     for (k = 1U; k <= 3U; k++) {                                      /* words 0 to 3, the data, VALID */
         fee_t f;
         uint8_t old[5];
         uint8_t nw[5];
-        uint32_t slot = slot_of(BANK0, 1U);
         wflash_fake_reset();
         with_old_value(&f, old);
+        begin();
         fill(nw, 5U, 99U);
-        g_spy.fail_write_at = g_spy.write_calls + k;
-        TEST_ASSERT_EQUAL_INT(FEE_FAILED, do_save(&f, ID_A, 2U, nw, 5U));
-        TEST_ASSERT_EQUAL_HEX32(FEE_DECIDED_NO, peek(slot + 20U));
-        TEST_ASSERT_EQUAL_UINT(0U, g_spy.erase_calls);
-        expect_value(&f, ID_A, 1U, old, 5U);
-        wflash_fake_power_cycle();                                    /* also after a reset */
-        start_fee(&f, FEE_READ_WRITE, true);
-        expect_value(&f, ID_A, 1U, old, 5U);
-        g_spy.fail_write_at = 0U;
-        save_ok(&f, ID_A, 2U, nw, 5U);                                /* the next save goes on in the next entry */
-        expect_value(&f, ID_A, 2U, nw, 5U);
-        assert_hygiene();
+        g_spy.fail_write_at = k;
+        expect_second_try_in_bank_1(&f, do_save(&f, ID_A, 2U, nw, 5U), old, nw);
     }
 }
 
-/* @test ARC-NVM-043 : a step that reads back wrong before VALID is good: FEE_FAILED, no, the old value */
-void test_interim_a_wrong_read_back_gives_failed_and_a_no_and_the_old_value(void)
+/* @test ARC-NVM-043 : a step that reads back wrong before VALID is good: no, the other bank, the second try: FEE_OK */
+void test_a_wrong_read_back_before_valid_is_good_is_tried_again_in_the_other_bank(void)
 {
     unsigned k;
     for (k = 1U; k <= 3U; k++) {                                      /* the read back of words 0 to 3, data, VALID */
         fee_t f;
         uint8_t old[5];
         uint8_t nw[5];
-        uint32_t slot = slot_of(BANK0, 1U);
         wflash_fake_reset();
         with_old_value(&f, old);
+        begin();
         fill(nw, 5U, 99U);
-        g_spy.bad_read_at = g_spy.read_calls + k;
-        TEST_ASSERT_EQUAL_INT(FEE_FAILED, do_save(&f, ID_A, 2U, nw, 5U));
-        TEST_ASSERT_EQUAL_HEX32(FEE_DECIDED_NO, peek(slot + 20U));
-        expect_value(&f, ID_A, 1U, old, 5U);
-        wflash_fake_power_cycle();
-        start_fee(&f, FEE_READ_WRITE, true);
-        expect_value(&f, ID_A, 1U, old, 5U);                          /* VALID may be good, but the no wins */
-        assert_hygiene();
+        g_spy.bad_read_at = k;
+        expect_second_try_in_bank_1(&f, do_save(&f, ID_A, 2U, nw, 5U), old, nw);   /* VALID may be good, but the no wins */
     }
 }
 
-/* @test ARC-NVM-043 : a bad sector that does not take the program: FEE_FAILED, the old value stays */
-void test_interim_a_sector_that_does_not_program_gives_failed(void)
+/* @test ARC-NVM-043 : a bad sector that does not take the program: the second try in the other bank works */
+void test_a_sector_that_does_not_program_is_left_for_the_other_bank(void)
 {
     fee_t f;
     uint8_t old[5];
     uint8_t nw[5];
     fill(nw, 5U, 99U);
     with_old_value(&f, old);
+    begin();
     wflash_fake_break_program(BANK0 + BSIZE - 128U, 1);               /* the sector of the next data */
+    expect_second_try_in_bank_1(&f, do_save(&f, ID_A, 2U, nw, 5U), old, nw);
+}
+
+/* One save whose first try fails, and a second try that fails too: variant v.
+ * 0: the target can't be erased (the sector 5 of bank 1); 1: every program call fails from step k on, the no too;
+ * 2: the read back of VALID is wrong and the target can't be erased (VALID is good, and the no must win). */
+static void second_try_fails_too(unsigned cfg, unsigned k, unsigned v)
+{
+    fee_t f;
+    uint8_t old[5];
+    uint8_t nw[5];
+    uint32_t slot = slot_of(BANK0, 1U);
+    unsigned i;
+    unsigned bad_erases = 0U;
+    unsigned worst = 0U;
+    unsigned per_sector[2U * SECTORS];
+    configure_fake(cfg);
+    with_old_value(&f, old);
+    begin();
+    fill(nw, 5U, 99U);
+    if ((v == 0U) || (v == 2U)) { wflash_fake_break_erase(BANK1 + (5U * WF_SECTOR_SIZE), 1); }
+    if (v == 0U) { g_spy.fail_write_at = k; }
+    if (v == 1U) { g_spy.fail_write_from = k; }
+    if (v == 2U) { g_spy.bad_read_at = 3U; }
     TEST_ASSERT_EQUAL_INT(FEE_FAILED, do_save(&f, ID_A, 2U, nw, 5U));
+    memset(per_sector, 0, sizeof per_sector);
+    for (i = 0U; i < g_spy.log_n; i++) {
+        if (g_log[i].op == 'E') {
+            unsigned s = (g_log[i].addr - BANK0) / WF_SECTOR_SIZE;
+            per_sector[s]++;
+            if (per_sector[s] > worst) { worst = per_sector[s]; }
+            if (g_log[i].addr == (BANK1 + (5U * WF_SECTOR_SIZE))) { bad_erases++; }
+        }
+    }
+    TEST_ASSERT_TRUE(worst <= 2U);                                    /* one erase and one more try; never a third */
+    TEST_ASSERT_TRUE(g_spy.erase_calls >= 1U);                        /* the other bank was tried */
+    if (v != 1U) { TEST_ASSERT_EQUAL_UINT(2U, bad_erases); }
+    TEST_ASSERT_EQUAL_HEX32((v == 1U) ? FEE_BLANK : FEE_DECIDED_NO, peek(slot + 20U));   /* v 1: the no failed too */
+    TEST_ASSERT_EQUAL_INT32(0, f.active_bank);                        /* the old bank stays active */
     expect_value(&f, ID_A, 1U, old, 5U);
-    TEST_ASSERT_EQUAL_UINT(0U, g_spy.erase_calls);
+    g_spy.fail_write_at = 0U;
+    g_spy.fail_write_from = 0U;
+    g_spy.bad_read_at = 0U;
+    wflash_fake_break_erase(BANK1 + (5U * WF_SECTOR_SIZE), 0);
+    wflash_fake_power_cycle();                                        /* the value is not read after a reset either */
+    start_fee(&f, FEE_READ_WRITE, true);
+    expect_value(&f, ID_A, 1U, old, 5U);
+    save_ok(&f, ID_A, 2U, nw, 5U);                                    /* and the next save works */
+    expect_value(&f, ID_A, 2U, nw, 5U);
     assert_hygiene();
+}
+
+/* @test ARC-NVM-043 : if the second try fails too, the save ends with FEE_FAILED and the old value stays, in the session and after a reset */
+/* @test ARC-NVM-055 : the old bank stays active, and no sector is erased more than twice */
+/* @test ARC-NVM-043 : a value whose save ended with FEE_FAILED is not read after a reset, also when its no failed too, in every mode of the fake */
+void test_a_second_failed_try_ends_with_failed_and_the_old_value_stays(void)
+{
+    unsigned cfg;
+    unsigned k;
+    for (cfg = 0U; cfg < CFG_ALL_MODES; cfg++) {
+        for (k = 1U; k <= 3U; k++) {                                  /* words 0 to 3, the data, VALID */
+            second_try_fails_too(cfg, k, 0U);
+            second_try_fails_too(cfg, k, 1U);
+        }
+        second_try_fails_too(cfg, 3U, 2U);
+    }
+}
+
+/* @test ARC-NVM-055 : the second try needs an erase and none is allowed: FEE_ERASE_NEEDED, the old value is read, also after a reset, and a later save with the permission works */
+void test_a_second_try_without_permission_to_erase_ends_with_erase_needed(void)
+{
+    unsigned k;
+    unsigned wrong;
+    for (wrong = 0U; wrong < 2U; wrong++) {                           /* 0: a program error, 1: a wrong read back */
+        for (k = 1U; k <= 3U; k++) {
+            fee_t f;
+            uint8_t old[5];
+            uint8_t nw[5];
+            wflash_fake_reset();
+            with_old_value(&f, old);
+            begin();
+            fill(nw, 5U, 99U);
+            fee_allow_erase(&f, false);
+            if (wrong == 0U) { g_spy.fail_write_at = k; } else { g_spy.bad_read_at = k; }
+            TEST_ASSERT_EQUAL_INT(FEE_ERASE_NEEDED, do_save(&f, ID_A, 2U, nw, 5U));
+            TEST_ASSERT_EQUAL_UINT(0U, g_spy.erase_calls);            /* the fake counts no erase call */
+            TEST_ASSERT_EQUAL_HEX32(FEE_DECIDED_NO, peek(slot_of(BANK0, 1U) + 20U));
+            TEST_ASSERT_EQUAL_INT32(0, f.active_bank);
+            expect_value(&f, ID_A, 1U, old, 5U);
+            g_spy.fail_write_at = 0U;
+            g_spy.bad_read_at = 0U;
+            wflash_fake_power_cycle();
+            start_fee(&f, FEE_READ_WRITE, false);                     /* also after a reset */
+            expect_value(&f, ID_A, 1U, old, 5U);
+            fee_allow_erase(&f, true);
+            save_ok(&f, ID_A, 2U, nw, 5U);                            /* a later save, with the permission */
+            expect_value(&f, ID_A, 2U, nw, 5U);
+            assert_hygiene();
+        }
+    }
 }
 
 /* ====================== an invalidation (REQ-NVM-004) ====================== */
@@ -1687,9 +1792,11 @@ int main(void)
     RUN_TEST(test_a_save_erases_nothing_until_the_bank_is_full);
     RUN_TEST(test_new_data_ends_where_the_lowest_data_begins);
     RUN_TEST(test_a_failed_blank_check_of_the_data_place_is_failed_and_nothing_is_programmed);
-    RUN_TEST(test_interim_a_program_error_gives_failed_and_a_no_and_the_old_value);
-    RUN_TEST(test_interim_a_wrong_read_back_gives_failed_and_a_no_and_the_old_value);
-    RUN_TEST(test_interim_a_sector_that_does_not_program_gives_failed);
+    RUN_TEST(test_a_program_error_before_valid_is_good_is_tried_again_in_the_other_bank);
+    RUN_TEST(test_a_wrong_read_back_before_valid_is_good_is_tried_again_in_the_other_bank);
+    RUN_TEST(test_a_sector_that_does_not_program_is_left_for_the_other_bank);
+    RUN_TEST(test_a_second_failed_try_ends_with_failed_and_the_old_value_stays);
+    RUN_TEST(test_a_second_try_without_permission_to_erase_ends_with_erase_needed);
     RUN_TEST(test_an_invalidated_id_gives_no_data_until_it_is_saved_again);
     RUN_TEST(test_a_failed_blank_check_in_a_read_gives_failed_and_the_next_read_the_value);
     RUN_TEST(test_a_failed_blank_check_in_a_start_is_broken_in_both_modes);
