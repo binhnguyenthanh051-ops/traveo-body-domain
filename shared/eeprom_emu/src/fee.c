@@ -170,8 +170,18 @@ static void index_note(fee_t *f, uint16_t id, uint32_t slot, fee_cand_t kind, ui
         f->ix_id[pos] = id;
         f->ix_count++;
     }
+    /* Full: only IDs with data count (ARC-NVM-053). A new ID takes the place of an invalidated one; an invalidated
+     * ID that is new needs none, as a switch does not copy it. */
+    for (i = 0U; (i < FEE_INDEX_MAX) && (pos == FEE_INDEX_MAX) && (kind != FEE_CAND_INVALIDATED); i++) {
+        if (f->ix_kind[i] == (uint8_t)FEE_CAND_INVALIDATED) {
+            pos = i;
+            f->ix_id[pos] = id;
+        }
+    }
     if (pos == FEE_INDEX_MAX) {
-        f->ix_over = true;
+        if (kind != FEE_CAND_INVALIDATED) {
+            f->ix_over = true;
+        }
     } else {
         f->ix_slot[pos] = (uint16_t)slot;
         f->ix_len[pos]  = (uint16_t)padded_len;
@@ -1548,6 +1558,7 @@ static void save_no_step(fee_t *f)
 
 /* ---- the bank switch (nvm.md 5.2, ARC-NVM-050 to 054, 063) ---- */
 
+/* @impl ARC-NVM-053 : a save that would not fit even in an empty bank starts no switch: it ends with FEE_FAILED */
 /* A switch with the data of every ID, and one entry more for the save, one blank entry after it: does it fit in an empty
  * bank? If not, no switch can help, and none is started (it would only wear the flash). */
 static bool switch_would_help(const fee_t *f)

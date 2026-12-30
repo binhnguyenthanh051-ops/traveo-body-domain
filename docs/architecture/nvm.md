@@ -315,7 +315,9 @@ switch. That is about 95 million saves over 250 000 erases per bank (from the ma
 - **[ARC-NVM-052]** `ACTIVE` is programmed only after every copied entry was read back. Until then, the old bank is neither
   erased nor programmed. (REQ-NVM-003, REQ-NVM-012)
 - **[ARC-NVM-053]** The index holds 64 IDs. A read of an ID that is not in it searches the entries of the bank instead. If a
-  bank has data of more IDs, Fee starts no switch, and a save that needs one ends with `FEE_FAILED`. (REQ-NVM-012)
+  bank has data of more IDs (an invalidated ID is not counted), Fee starts no switch, and a save that needs one ends with
+  `FEE_FAILED`. The same holds for a save whose entry and data would not fit even in an empty bank next to the copy of all
+  live values: a switch could not help, and would only use up two erases. (REQ-NVM-012)
 - **[ARC-NVM-054]** A bank is used as the target without an erase only if `READY` is good and every other word is blank.
   (REQ-NVM-003)
 - **[ARC-NVM-055]** If a step fails in the target bank, Fee erases it and tries once more. If that fails too, the save ends
@@ -330,9 +332,6 @@ that comes during it waits for its end.
 
 More than 64 IDs can't happen with a layout that CI accepted (ARC-NVM-104). The rule makes sure that even then nothing is dropped
 and everything can be read.
-
-A save whose entry and data would not fit even in an empty bank next to the copy of all live values starts no switch either: it ends with
-`FEE_FAILED` at once. A switch could not help, and would only use up two erases.
 
 ### 5.3 A start
 
