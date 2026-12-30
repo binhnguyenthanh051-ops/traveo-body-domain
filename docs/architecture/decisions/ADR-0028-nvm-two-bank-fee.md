@@ -98,7 +98,7 @@ comparison with the last release can show that a frozen block was changed.
 **Rejected:** JSON (no comments, no hex numbers), XML (hard to review), and a struct written by hand (nothing checks it).
 
 ### D10. What a power cut left open is decided once
-*ARC-NVM-060, 061, 066 to 068, 070 to 072.*
+*ARC-NVM-060, 061, 066 to 068, 070 to 073.*
 
 **Why:** otherwise a half-written mark could make a value appear, vanish and appear again.
 
@@ -139,6 +139,17 @@ none of 12 832 series of the model lost a value, also with cuts in the starts af
 **Rejected:** *only when `DECIDED` is not settled:* a half-written *no* can look settled, 102 of the 297 runs. *Only a complete entry sets a limit
 for later data:* no value is `LOST` any more, but an older one can still be read. *Two blank entries at the end:* changes the layout and
 finished code, and the model still lost a value.
+
+**Added 2026-12-30, the decision of a bank is written twice (F-039, ARC-NVM-073):** word 11 of the header, unused so far, is `SETTLED`.
+**Why:** two cuts, in `ACTIVE` and then in `DECIDED`, can both look good at one start and blank at a later one. The rule above sees nothing wrong
+at the first, Fee accepts saves, and then the other bank wins. The model had shown no loss only because its random cuts almost never hit the end
+of a switch. With cuts aimed there, 37 of 34 200 runs lost a saved value, and none of 68 616 with `SETTLED`. The format can still change
+now, and not after the first release.
+**Cost:** one more word to program in each format and switch. No more space: the word was there.
+**Accepted limit:** more cuts in a row, one in each of the three marks, could still do the same. The model did not hit it in 852 823 random saves.
+**Rejected:** *a clean bank after every start that finds the old bank not erased:* no new mark, but erasing the old bank while both marks of the
+new one are half-written can lose both. *The same second mark for an entry:* the limit there is the one accepted above, and never a value
+that was reported as saved.
 
 ### D11. The bootloader only reads, and what it reads is frozen
 *ARC-NVM-021, 110 to 113.*

@@ -198,7 +198,7 @@ same size, so a damaged one never hides those after it. One empty entry always s
 | 8 | `READY` = `0x5245_4459`: the erase has finished |
 | 9 | `ACTIVE` = `0xAC71_AC71`: every value was copied and checked |
 | 10 | `DECIDED`: yes = `0x5E77_1ED0`, no = `0xABA2_D02E` (6.2) |
-| 11 | not used, stays blank |
+| 11 | `SETTLED`: the decision of word 10 once more, programmed after it (6.2) |
 
 **Table 6.** One entry, 6 words (24 bytes).
 
@@ -211,7 +211,7 @@ same size, so a damaged one never hides those after it. One empty entry always s
 | 4 | `VALID`: `0xC0DE` in the high half, the block ID in the low half. The data is complete and checked |
 | 5 | `DECIDED`: as in the bank header |
 
-`READY`, `ACTIVE`, `VALID` and `DECIDED` are programmed later than the words before them, each in its own step (5.1, 5.2). Until then they
+`READY`, `ACTIVE`, `VALID`, `DECIDED` and `SETTLED` are programmed later than the words before them, each in its own step (5.1, 5.2). Until then they
 are blank (`0xFFFF_FFFF`).
 
 **Example.** The exact bytes in flash, after every step is done. Bank number 7 with 8 KB; block 3 in version 2 with the five bytes `01` to
@@ -221,7 +221,7 @@ are blank (`0xFFFF_FFFF`).
 bank header
   0000: 31 45 45 46 07 00 00 00 00 20 00 00 39 F0 D5 B4
   0010: 31 45 45 46 07 00 00 00 00 20 00 00 39 F0 D5 B4
-  0020: 59 44 45 52 71 AC 71 AC D0 1E 77 5E FF FF FF FF
+  0020: 59 44 45 52 71 AC 71 AC D0 1E 77 5E D0 1E 77 5E
 entry with data
   0030: 05 00 03 00 F8 1F 02 01 82 EA DD 7A A9 69 92 A2
   0040: 03 00 DE C0 D0 1E 77 5E
@@ -339,16 +339,16 @@ and everything can be read.
 2. Settle what the last power loss left open (6.2).
 3. Walk through the entries and note the newest one of each ID in RAM.
 
-- **[ARC-NVM-060]** A bank is active when its header is valid, `ACTIVE` or a *yes* in `DECIDED` is good, and `DECIDED` is
-  not *no*. (REQ-NVM-013)
-- **[ARC-NVM-068]** Bank 0 is also active if no bank is active by ARC-NVM-060, its header is valid with number 1, `DECIDED` is not *no*,
+- **[ARC-NVM-060]** A bank is active when its header is valid, its decision is not *no*, and `ACTIVE` or a *yes* in `DECIDED` or
+  `SETTLED` is good. The decision is what `SETTLED` says. If that is neither *yes* nor *no*, it is what `DECIDED` says. (REQ-NVM-013)
+- **[ARC-NVM-068]** Bank 0 is also active if no bank is active by ARC-NVM-060, its header is valid with number 1, its decision is not *no*,
   it has an entry with good words 0 to 3 or a good `VALID`, and bank 1 has none. (REQ-NVM-003, REQ-NVM-013)
 - **[ARC-NVM-061]** Without an active bank, Fee looks at every entry place of both banks. If one of them has good words 0 to
   3 or a good `VALID`, there may be data: the state is `BROKEN` and nothing is erased. Otherwise there is none, whatever the
   headers and marks hold. (REQ-NVM-004, REQ-NVM-013)
 - **[ARC-NVM-066]** Without another format (ARC-NVM-062), an active bank or data, Fee formats bank 0 with number 1 in writing mode. If bank 0 is
   not blank, it is erased first, and the start waits until erases are allowed. (REQ-NVM-013, REQ-NVM-017)
-- **[ARC-NVM-067]** For this erase, Fee first programs *no* into `DECIDED` of bank 0 if that word is blank, then erases the
+- **[ARC-NVM-067]** For this erase, Fee first programs *no* into `DECIDED` and `SETTLED` of bank 0, each if it is blank, then erases the
   sectors, the one with the header last. The *no* waits for the permission too, and the erase goes on if programming it fails.
   (REQ-NVM-011, REQ-NVM-013)
 - **[ARC-NVM-062]** If the header of either bank has a good CRC but another format, the state is `BROKEN`. In this state
@@ -412,11 +412,21 @@ appear, vanish and appear again. So the first start after a cut decides once and
 - **[ARC-NVM-070]** In writing mode, the start programs *yes* or *no* into a blank `DECIDED` of the last entry and of both
   bank headers, before the first answer. (REQ-NVM-013)
 - **[ARC-NVM-071]** In writing mode, Fee copies everything into a clean bank before the first answer in two cases: the last entry is
-  not complete (ARC-NVM-034), or such a `DECIDED` can't be read, reads as neither *yes* nor *no*, or does not read back as the
-  decision just programmed. If that needs an erase, the start waits until erases are allowed. If the copy can't be made
-  (ARC-NVM-053, 055), Fee goes on in the active bank with the marks as they read. (REQ-NVM-002, REQ-NVM-013)
+  not complete (ARC-NVM-034), or a decision is not settled: the `DECIDED` of the last entry, or a `SETTLED` that ARC-NVM-073 asks
+  for, can't be read, reads as neither *yes* nor *no*, or does not read back as the decision just programmed. If that needs an erase,
+  the start waits until erases are allowed. If the copy can't be made (ARC-NVM-053, 055), Fee goes on in the active bank with the
+  marks as they read. (REQ-NVM-002, REQ-NVM-013)
 - **[ARC-NVM-072]** In read-only mode nothing is decided or programmed. ARC-NVM-034 applies to the marks as they read at
   this start. (REQ-NVM-016)
+- **[ARC-NVM-073]** `SETTLED` repeats the decision of a bank header, and is programmed after `DECIDED`: by the first format, by a
+  switch, and in writing mode by the start if it is blank, before the first answer. In the active bank it is *yes*. In the other bank
+  the start asks for a *no*, but only if a header word other than `READY` is not blank there, and the header is not valid or has a higher
+  number than the active bank. (REQ-NVM-002, REQ-NVM-013)
+
+**Why a bank decision is written twice.** One cut can leave `ACTIVE` half-written, and a second one, in the next start, `DECIDED`. If both
+look good at the start after that, Fee sees nothing wrong and accepts saves. If both look blank later, the other bank wins and those saves
+are gone. With `SETTLED`, the start that accepts saves has written one whole word itself, or it found a half-written `SETTLED` that reads
+as good, and that takes a third cut in a row.
 
 **Why an entry with *no* sets no limit.** Words 0 to 3 of a cut save can look damaged at one start and good at a later one. While they look
 damaged, the next save puts its data at the same place. If the old entry then set a limit, the new value would overlap it and count as
@@ -439,7 +449,10 @@ from it, and step 1a is scored. It is added when the score is in.
 | One cut, then several starts, half-written words changing at each start | 226 steps × 20 | always the old or the new value, and always the same one |
 | A second cut during the recovery | 20 340 | 20 336 correct. 3 times a value changed once more between the old and the new one, once the first format of a new chip ended in `BROKEN` (solved since by ARC-NVM-068) |
 | Random saves with power cuts, about 11 % of them cut, half-written words changing at each start | 239 490 saves, 26 850 cuts | no saved value lost. With the first version of ARC-NVM-021: a loss in 252 of 4 532 series of up to 60 saves |
-| The same, with cuts also in the starts after a cut, and ARC-NVM-071 as above | 694 013 saves, 259 342 cuts in a start | no saved value lost in 12 832 series |
+| The same, with cuts also in the starts after a cut, and ARC-NVM-071, without `SETTLED` | 694 013 saves, 259 342 cuts in a start | no saved value lost in 12 832 series, but these cuts almost never hit the end of a switch |
+| The same, with cuts up to the end of a switch | 714 147 saves without `SETTLED`, 852 823 with it | a failure in 3 of 12 758 series without it, in none of 15 237 with it |
+| Two cuts, the first one aimed at the end of a switch, then a save and five starts | 34 200 without `SETTLED`, 68 616 with it | 37 lost a saved value without it, none with it |
+| The same with three cuts | 17 568 without `SETTLED`, 34 272 with it | 51 lost a saved value without it, none with it |
 | One decayed word, each word in turn | 134 | never a wrong value; at most one block lost, and reported |
 
 **The limit that stays:** two cuts in a row that hit the last two words of the same record, with both words unstable. The

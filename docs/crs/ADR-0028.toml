@@ -194,26 +194,31 @@ criteria = [
 
 [[cr]]
 key = "fee-rebuild"
-title = "Fee: a clean bank after a cut save, and the long run"
+title = "Fee: settle a bank decision twice, and a clean bank after a cut save"
 type = "new"
 what = """
 The start in writing mode copies everything into a clean bank before the first answer (`docs/architecture/nvm.md`, section 6.2) when the last
-entry is not complete, or when a `DECIDED` is not settled: it cannot be read, reads as neither yes nor no, or does not read back as the
-decision just programmed. Replaces the `test_interim_*` tests of `fee-decide`, and those of its tests that expect the start to go on
-in the same bank in one of these cases. Also adds one long random run over everything built so far.
-Builds ARC-NVM-071. Tag the code and the tests with this ID (`docs/traceability-convention.md`)."""
+entry is not complete, or when a decision is not settled. Word 11 of the bank header is now `SETTLED`: it repeats the decision of the bank.
+The first format, the switch and the start program it after `DECIDED`, and it counts before `DECIDED` when the active bank is chosen.
+Replaces the `test_interim_*` tests of `fee-decide`, and those of its tests that expect the start to go on in the same bank in one of these
+cases. Tests that expect word 11 to be blank, or count the program calls of a format, a switch or a start, change with it, also the example
+in `test_fee_format.c`.
+Builds ARC-NVM-030, ARC-NVM-060, ARC-NVM-067, ARC-NVM-068, ARC-NVM-071, ARC-NVM-073. Tag the code and the tests with these IDs
+(`docs/traceability-convention.md`)."""
 decisions = ["D8", "D10"]
 requirements = ["REQ-NVM-002", "REQ-NVM-003", "REQ-NVM-013"]
 level = "host"
 criteria = [
   "When the last entry is not complete, the start switches to a clean bank before it accepts a request. A start whose last entry is complete, with settled marks, switches nothing.",
-  "The same when the `DECIDED` of the last entry or of a bank header cannot be read, reads as neither yes nor no, or looks blank but does not read back as the decision just programmed, one test per case. If that needs an erase and none is allowed, the state stays `STARTING` and `fee_erase_due` is true until it is.",
+  "The same when the `DECIDED` of the last entry, or a `SETTLED` that ARC-NVM-073 asks for, cannot be read, reads as neither yes nor no, or looks blank but does not read back as the decision just programmed, one test per case. If that needs an erase and none is allowed, the state stays `STARTING` and `fee_erase_due` is true until it is.",
   "After that start, five later starts give the same values.",
+  "`SETTLED` is programmed after `DECIDED` was read back, in the first format and in a switch. A start programs it only where ARC-NVM-073 asks for it, and a start after a clean switch or format programs nothing.",
+  "The bank is chosen by ARC-NVM-060 for every mix of blank, yes, no and not readable in `DECIDED` and `SETTLED`, with `ACTIVE` good and blank, in both modes.",
+  "Two power cuts, every step of a save that switches the bank, from the first program call after the erase, and then each of the first 4 steps of the start after it, with the fixed seeds 1 to 24 of the unstable mode; then a start, a save of another ID that fits in the bank, with `FEE_OK`, and five later starts all give that value and the last saved values of all other IDs.",
   "The test of `fee-save` with two power cuts in the first format holds without the exception for two seeds: for the fixed seeds 1 to 24 the start ends in `IDLE`, a save works, and the value is read then and at each of three later starts.",
   "Power cut at every step of this start: the next start ends with a value that is the last saved one or the interrupted one, never a mix.",
   "Two power cuts, every step of a save and then every step of the start after it, in every mode of the fake and with the fixed seeds 1 to 24 of the unstable mode; then a start, a new save of the same ID with `FEE_OK`, and five later starts all give that new value.",
   "When the copy fails also at the second try, or the bank has more than 64 IDs, the start ends in `IDLE` in the active bank, and all last saved values are read.",
-  "20 000 saves of random IDs, lengths and versions with random power cuts, also in the starts after a cut, from a fixed seed, in the unstable mode of the fake: every read matches a plain model in the test. Only the value of a save that was cut may still change once between the last saved one and the interrupted one (the accepted limit of ADR-0028 D10).",
 ]
 
 [[cr]]
@@ -253,4 +258,23 @@ criteria = [
   "Power cut at every step, in every mode of the fake: after the reset, `fee_clear` called again ends with `FEE_OK` and the area works.",
   "If an erase reports an error, it ends with `FEE_FAILED`.",
   "No start erases or formats an area that is `BROKEN`, and the fake counts no call outside the area.",
+]
+
+[[cr]]
+key = "fee-long-run"
+title = "Fee: one long random run over everything"
+type = "new"
+what = """
+A test over all of the Fee: random saves with random power cuts, compared with a plain model in the test
+(`docs/architecture/nvm.md`, section 6). It runs last, so that it also covers the erase in advance and `fee_clear`. If it finds a fault in
+`fee.c`, stop and report it with the seed and the step.
+Builds no new design statement. Tag the test with ARC-NVM-034, ARC-NVM-070, ARC-NVM-071, ARC-NVM-073 (`docs/traceability-convention.md`)."""
+decisions = ["D8", "D10"]
+requirements = ["REQ-NVM-002", "REQ-NVM-003", "REQ-NVM-013"]
+level = "host"
+criteria = [
+  "20 000 saves and invalidations of random IDs, lengths and versions with random power cuts, from fixed seeds, in the unstable mode of the fake: every read matches a plain model in the test. Only the value of a save that was cut may still change once between the last saved one and the interrupted one (the accepted limit of ADR-0028 D10).",
+  "The cuts fall in saves, in every part of a bank switch up to its last mark, in the starts after a cut and in the erase in advance. The test counts them and fails if one of these four kinds has fewer than 200 cuts.",
+  "The permission to erase is taken away and given back at random: a save then ends with `FEE_OK` or `FEE_ERASE_NEEDED`, and nothing is lost.",
+  "A failure prints the seed and the step, and the run ends in less than 30 seconds in CI.",
 ]
