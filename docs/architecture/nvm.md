@@ -420,13 +420,15 @@ appear, vanish and appear again. So the first start after a cut decides once and
   this start. (REQ-NVM-016)
 - **[ARC-NVM-073]** `SETTLED` repeats the decision of a bank header, and is programmed after `DECIDED`: by the first format, by a
   switch, and in writing mode by the start if it is blank, before the first answer. In the active bank it is *yes*. In the other bank
-  the start asks for a *no*, but only if a header word other than `READY` is not blank there, and the header is not valid or has a higher
-  number than the active bank. (REQ-NVM-002, REQ-NVM-013)
+  the start asks for a *no*, but only if a header word other than `READY` is not blank there (`SETTLED` included), and the header is not
+  valid or has a higher number than the active bank. A valid header with a lower number is the old bank: it can't win, so its `SETTLED`
+  is left alone. What counts is how the words read at this start. (REQ-NVM-002, REQ-NVM-013)
 
 **Why a bank decision is written twice.** One cut can leave `ACTIVE` half-written, and a second one, in the next start, `DECIDED`. If both
 look good at the start after that, Fee sees nothing wrong and accepts saves. If both look blank later, the other bank wins and those saves
 are gone. With `SETTLED`, the start that accepts saves has written one whole word itself, or it found a half-written `SETTLED` that reads
-as good, and that takes a third cut in a row.
+as good, and that takes a third cut in a row. `SETTLED` counts before `DECIDED`, because it is the later one: a half-written *no* in
+`DECIDED` may still look good after a start has settled the bank with *yes*.
 
 **Why an entry with *no* sets no limit.** Words 0 to 3 of a cut save can look damaged at one start and good at a later one. While they look
 damaged, the next save puts its data at the same place. If the old entry then set a limit, the new value would overlap it and count as
@@ -452,7 +454,8 @@ from it, and step 1a is scored. It is added when the score is in.
 | The same, with cuts also in the starts after a cut, and ARC-NVM-071, without `SETTLED` | 694 013 saves, 259 342 cuts in a start | no saved value lost in 12 832 series, but these cuts almost never hit the end of a switch |
 | The same, with cuts up to the end of a switch | 714 147 saves without `SETTLED`, 852 823 with it | a failure in 3 of 12 758 series without it, in none of 15 237 with it |
 | Two cuts, the first one aimed at the end of a switch, then a save and five starts | 34 200 without `SETTLED`, 68 616 with it | 37 lost a saved value without it, none with it |
-| The same with three cuts | 17 568 without `SETTLED`, 34 272 with it | 51 lost a saved value without it, none with it |
+| Two cuts, the first one at any step of a save that switches the bank, also in its erase | 21 546 without `SETTLED`, 62 748 with it | 9 lost a saved value without it, all with the first cut in the last steps of the switch and the second in the first step of the start. None with it |
+| Three cuts, the first one aimed at the end of a switch | 17 568 without `SETTLED`, 34 272 with it | 51 lost a saved value without it, none with it |
 | One decayed word, each word in turn | 134 | never a wrong value; at most one block lost, and reported |
 
 **The limit that stays:** two cuts in a row that hit the last two words of the same record, with both words unstable. The
