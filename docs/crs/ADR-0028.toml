@@ -277,5 +277,6 @@ criteria = [
   "20 000 saves and invalidations of random IDs, lengths and versions with random power cuts, from fixed seeds, in the unstable mode of the fake: every read matches a plain model in the test. After a cut save the model takes the first read, which must be the last saved value or the interrupted one. Only that value may still change once between the two, until the ID is saved again (the accepted limit of ADR-0028 D10).",
   "The cuts fall in saves, in every part of a bank switch up to its last mark, in the starts after a cut and in the erase in advance. The test counts them and fails if one of these four kinds has fewer than 200 cuts.",
   "The permission to erase is taken away and given back at random: a save then ends with `FEE_OK` or `FEE_ERASE_NEEDED`, and nothing is lost.",
+  "Not random: a start without a cut before it, and with the other bank already prepared, makes no erase and no program call, over 10 starts in a row with erases allowed and 200 more calls of `fee_main` after each.",
   "A failure prints the seed and the step, and the run ends in less than 30 seconds in CI.",
 ]

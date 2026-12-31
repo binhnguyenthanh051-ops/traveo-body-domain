@@ -1,6 +1,6 @@
 # NVM software architecture
 
-**Status:** accepted by the owner with ADR-0028 (2026-12-28) · nothing is built yet
+**Status:** accepted by the owner with ADR-0028 (2026-12-28) · the Fee is being built (slice 1, `docs/crs/ADR-0028.toml`), not yet in any image
 
 **Summary.** The NVM saves many small values in work flash. It has two layers, as in AUTOSAR: **NvM** knows what
 the data means, **Fee** knows how to store it. Fee appends each save to a **bank**. When the bank is full, it
@@ -476,7 +476,8 @@ twice. Here a save only programs about 10 words, and an erase comes once in abou
 - `fee_allow_erase` keeps erases out of critical times. At start-up, before CAN traffic, they are allowed.
 - If erases stay forbidden and the active bank is full, saves end with `FEE_ERASE_NEEDED`, and reads go on. Only the application
   knows when an erase is harmless. `fee_erase_due` tells it early, about one bank before the first save is refused.
-- After a power cut, a start may need an erase itself (ARC-NVM-071). So allow erases at every start.
+- After a power cut, a start may need an erase itself (ARC-NVM-071). Until it is allowed, the state stays `STARTING`
+  and nothing can be read. So allow erases at every start.
 - **RAM:** about 0.5 KB for the index, and one 32-byte step buffer. NvM adds one copy of each block.
 
 **Table 10.** Open until the integration into the nodes. **There is no release before all five are closed,** because the format, the
