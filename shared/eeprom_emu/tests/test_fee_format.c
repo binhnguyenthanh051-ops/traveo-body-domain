@@ -18,7 +18,7 @@ static const uint8_t EX_HEADER[48] = {
     0x31U, 0x45U, 0x45U, 0x46U, 0x07U, 0x00U, 0x00U, 0x00U,
     0x00U, 0x20U, 0x00U, 0x00U, 0x39U, 0xF0U, 0xD5U, 0xB4U,
     0x59U, 0x44U, 0x45U, 0x52U, 0x71U, 0xACU, 0x71U, 0xACU,
-    0xD0U, 0x1EU, 0x77U, 0x5EU, 0xFFU, 0xFFU, 0xFFU, 0xFFU
+    0xD0U, 0x1EU, 0x77U, 0x5EU, 0xD0U, 0x1EU, 0x77U, 0x5EU     /* word 10 DECIDED yes, word 11 SETTLED yes */
 };
 
 /* Block 3, version 2, five bytes 01..05, place 0x1FF8. Words 0..3, then VALID, DECIDED. */
@@ -77,6 +77,7 @@ void test_header_marks(void)
     TEST_ASSERT_EQUAL_HEX32(le_word(EX_HEADER, 8U), FEE_READY);
     TEST_ASSERT_EQUAL_HEX32(le_word(EX_HEADER, 9U), FEE_ACTIVE);
     TEST_ASSERT_EQUAL_HEX32(le_word(EX_HEADER, 10U), FEE_DECIDED_YES);
+    TEST_ASSERT_EQUAL_HEX32(le_word(EX_HEADER, 11U), FEE_DECIDED_YES);     /* SETTLED repeats the decision of word 10 */
     TEST_ASSERT_EQUAL_HEX32(0xABA2D02EU, FEE_DECIDED_NO);
     TEST_ASSERT_EQUAL_HEX32(0xFFFFFFFFU, FEE_BLANK);
 }

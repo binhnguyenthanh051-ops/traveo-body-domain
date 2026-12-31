@@ -234,8 +234,9 @@ static void put_words(uint32_t addr, const uint32_t *w, uint32_t n)
     for (i = 0U; i < n; i++) { put_word(addr + (4U * i), w[i]); }
 }
 
-static void bank_with(uint32_t addr, uint32_t number, uint32_t size, uint32_t ready, uint32_t active,
-                      uint32_t decided)
+/* A bank header with its marks. `settled` is word 11 (ARC-NVM-073). */
+static void bank_with_s(uint32_t addr, uint32_t number, uint32_t size, uint32_t ready, uint32_t active,
+                        uint32_t decided, uint32_t settled)
 {
     uint32_t w[8];
     TEST_ASSERT_TRUE(fee_header_build(number, size, w));
@@ -243,6 +244,15 @@ static void bank_with(uint32_t addr, uint32_t number, uint32_t size, uint32_t re
     if (ready != FEE_BLANK)   { put_word(addr + 32U, ready); }
     if (active != FEE_BLANK)  { put_word(addr + 36U, active); }
     if (decided != FEE_BLANK) { put_word(addr + 40U, decided); }
+    if (settled != FEE_BLANK) { put_word(addr + 44U, settled); }
+}
+
+/* The usual image: a decision that is given (yes or no) is settled too, as a finished format or switch leaves it. */
+static void bank_with(uint32_t addr, uint32_t number, uint32_t size, uint32_t ready, uint32_t active,
+                      uint32_t decided)
+{
+    bank_with_s(addr, number, size, ready, active, decided,
+                ((decided == FEE_DECIDED_YES) || (decided == FEE_DECIDED_NO)) ? decided : FEE_BLANK);
 }
 
 static uint32_t slot_of(uint32_t bank, uint32_t index)
@@ -429,7 +439,9 @@ void tearDown(void) {}
 
 /* ======================= the first format of a new chip (ARC-NVM-066) ======================= */
 
-/* @test ARC-NVM-066 : a blank flash is formatted: bank 0, number 1, header twice, READY, ACTIVE, DECIDED yes */
+/* @test ARC-NVM-066 : a blank flash is formatted: bank 0, number 1, header twice, READY, ACTIVE, DECIDED yes, SETTLED yes */
+/* @test ARC-NVM-073 : SETTLED is programmed after DECIDED was read back, and it is yes in the active bank */
+/* @test ARC-NVM-030 : the bank header has the word SETTLED at word 11 */
 /* @test ARC-NVM-066 : and without an erase, and without permission to erase */
 /* @test ARC-NVM-016 : no erase is due while the start has none to do; on a new chip bank 1 has no READY, so one is due after it */
 void test_blank_flash_is_formatted_with_bank_0_number_1_without_an_erase(void)
@@ -451,19 +463,26 @@ void test_blank_flash_is_formatted_with_bank_0_number_1_without_an_erase(void)
     TEST_ASSERT_EQUAL_HEX32(FEE_READY, peek(BANK0 + 32U));
     TEST_ASSERT_EQUAL_HEX32(FEE_ACTIVE, peek(BANK0 + 36U));
     TEST_ASSERT_EQUAL_HEX32(FEE_DECIDED_YES, peek(BANK0 + 40U));
-    TEST_ASSERT_EQUAL_HEX32(FEE_BLANK, peek(BANK0 + 44U));
+    TEST_ASSERT_EQUAL_HEX32(FEE_DECIDED_YES, peek(BANK0 + 44U));              /* SETTLED: the decision once more */
     TEST_ASSERT_EQUAL_HEX32(FEE_BLANK, peek(BANK0 + ENTRY0));
     TEST_ASSERT_EQUAL_INT(1, g_wflash_fake.blank_check(BANK1, BSIZE));        /* bank 1 is not touched */
-    /* the order: the header, then READY, ACTIVE and DECIDED */
+    /* the order: the header, then READY, ACTIVE, DECIDED and SETTLED, each read back before the next */
     for (i = 0U; i < g_spy.log_n; i++) {
         if (g_log[i].op == 'W') {
-            static const uint32_t addr[4] = { 0U, 32U, 36U, 40U };
-            TEST_ASSERT_TRUE(w_idx < 4U);
+            static const uint32_t addr[5] = { 0U, 32U, 36U, 40U, 44U };
+            TEST_ASSERT_TRUE(w_idx < 5U);
             TEST_ASSERT_EQUAL_HEX32(BANK0 + addr[w_idx], g_log[i].addr);
+            if (w_idx == 4U) {
+                TEST_ASSERT_EQUAL_HEX32(FEE_DECIDED_YES, g_log[i].word0);
+                TEST_ASSERT_EQUAL_CHAR('B', g_log[i - 2U].op);            /* the read back of DECIDED, just before */
+                TEST_ASSERT_EQUAL_HEX32(BANK0 + 40U, g_log[i - 2U].addr);
+                TEST_ASSERT_EQUAL_CHAR('R', g_log[i - 1U].op);
+                TEST_ASSERT_EQUAL_HEX32(BANK0 + 40U, g_log[i - 1U].addr);
+            }
             w_idx++;
         }
     }
-    TEST_ASSERT_EQUAL_UINT(4U, w_idx);
+    TEST_ASSERT_EQUAL_UINT(5U, w_idx);
     expect_result(&f, ID_A, FEE_NO_DATA);
     assert_hygiene();
 }
@@ -579,7 +598,15 @@ void test_bank_0_with_number_1_and_an_entry_is_active_without_marks(void)
             TEST_ASSERT_EQUAL_INT32(0, f.active_bank);
             TEST_ASSERT_EQUAL_UINT32(1U, f.active_number);
             expect_value(&f, ID_A, 3U, d, 5U);
-            TEST_ASSERT_EQUAL_UINT(0U, g_spy.write_calls + g_spy.erase_calls);
+            if ((variant == 3U) && (m == 1U)) {
+                /* the header of bank 1 has a higher number and is not blank: ARC-NVM-073 asks for a no in its SETTLED, nothing else */
+                TEST_ASSERT_EQUAL_UINT(0U, g_spy.erase_calls);
+                TEST_ASSERT_EQUAL_UINT(1U, g_spy.write_calls);
+                TEST_ASSERT_EQUAL_HEX32(FEE_DECIDED_NO, peek(BANK1 + 44U));
+                TEST_ASSERT_EQUAL_HEX32(FEE_BLANK, peek(BANK1 + 40U));
+            } else {
+                TEST_ASSERT_EQUAL_UINT(0U, g_spy.write_calls + g_spy.erase_calls);
+            }
             assert_hygiene();
         }
     }
@@ -743,7 +770,8 @@ static void expect_erase_order(const mut_t *m, unsigned at)
     TEST_ASSERT_EQUAL_HEX32(BANK0, m[at + SECTORS - 1U].addr);          /* the header's sector is last */
 }
 
-/* @test ARC-NVM-067 : a blank DECIDED gets no first, then the sectors are erased, the one with the header last */
+/* @test ARC-NVM-067 : a blank DECIDED and a blank SETTLED get no first, then the sectors are erased, the one with the header last */
+/* @test ARC-NVM-014 : and nothing is programmed before erases are allowed, not even the no */
 void test_a_blank_decided_gets_no_before_the_erase_and_the_header_sector_is_last(void)
 {
     fee_t f;
@@ -758,54 +786,83 @@ void test_a_blank_decided_gets_no_before_the_erase_and_the_header_sector_is_last
     run_start(&f);
     TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
     n = mutations(m, 200U);
-    TEST_ASSERT_EQUAL_UINT(1U + SECTORS + 4U, n);
-    TEST_ASSERT_EQUAL_CHAR('W', m[0].op);                             /* the no, before every erase */
+    TEST_ASSERT_EQUAL_UINT(2U + SECTORS + 5U, n);
+    TEST_ASSERT_EQUAL_CHAR('W', m[0].op);                             /* the no of DECIDED, before every erase */
     TEST_ASSERT_EQUAL_HEX32(BANK0 + 40U, m[0].addr);
     TEST_ASSERT_EQUAL_HEX32(FEE_DECIDED_NO, m[0].word0);
-    expect_erase_order(m, 1U);
-    TEST_ASSERT_EQUAL_CHAR('W', m[1U + SECTORS].op);                  /* then the format */
-    TEST_ASSERT_EQUAL_HEX32(BANK0, m[1U + SECTORS].addr);
+    TEST_ASSERT_EQUAL_CHAR('W', m[1].op);                             /* and the no of SETTLED */
+    TEST_ASSERT_EQUAL_HEX32(BANK0 + 44U, m[1].addr);
+    TEST_ASSERT_EQUAL_HEX32(FEE_DECIDED_NO, m[1].word0);
+    expect_erase_order(m, 2U);
+    TEST_ASSERT_EQUAL_CHAR('W', m[2U + SECTORS].op);                  /* then the format */
+    TEST_ASSERT_EQUAL_HEX32(BANK0, m[2U + SECTORS].addr);
     assert_hygiene();
 }
 
-/* @test ARC-NVM-067 : a DECIDED that is not blank is left alone: no program before the erases */
+/* @test ARC-NVM-067 : a DECIDED or a SETTLED that is not blank is left alone: no program for it before the erases */
 void test_a_decided_that_is_not_blank_is_left_alone(void)
 {
     unsigned which;
-    for (which = 0U; which < 2U; which++) {
+    for (which = 0U; which < 3U; which++) {
         fee_t f;
         mut_t m[200];
         unsigned n;
+        unsigned first = 0U;                                          /* the calls before the erases: the no of the one that is blank */
         wflash_fake_reset();
-        bank_with(BANK0, 1U, BSIZE, FEE_READY, FEE_BLANK, (which == 0U) ? FEE_DECIDED_NO : 0x12345678U);
+        if (which == 0U) {                                            /* both are no: nothing to program */
+            bank_with_s(BANK0, 1U, BSIZE, FEE_READY, FEE_BLANK, FEE_DECIDED_NO, FEE_DECIDED_NO);
+        } else if (which == 1U) {                                     /* DECIDED is not blank, SETTLED is */
+            bank_with_s(BANK0, 1U, BSIZE, FEE_READY, FEE_BLANK, 0x12345678U, FEE_BLANK);
+            first = 1U;
+        } else {                                                      /* SETTLED is not blank, DECIDED is */
+            bank_with_s(BANK0, 1U, BSIZE, FEE_READY, FEE_BLANK, FEE_BLANK, 0x12345678U);
+            first = 1U;
+        }
         begin();
         start_fee(&f, FEE_READ_WRITE, true);
         TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
         n = mutations(m, 200U);
-        TEST_ASSERT_EQUAL_UINT(SECTORS + 4U, n);
-        expect_erase_order(m, 0U);
-        TEST_ASSERT_EQUAL_CHAR('W', m[SECTORS].op);
+        TEST_ASSERT_EQUAL_UINT(first + SECTORS + 5U, n);
+        if (which == 1U) {
+            TEST_ASSERT_EQUAL_CHAR('W', m[0].op);
+            TEST_ASSERT_EQUAL_HEX32(BANK0 + 44U, m[0].addr);
+            TEST_ASSERT_EQUAL_HEX32(FEE_DECIDED_NO, m[0].word0);
+        } else if (which == 2U) {
+            TEST_ASSERT_EQUAL_CHAR('W', m[0].op);
+            TEST_ASSERT_EQUAL_HEX32(BANK0 + 40U, m[0].addr);
+            TEST_ASSERT_EQUAL_HEX32(FEE_DECIDED_NO, m[0].word0);
+        } else {
+            /* no program before the erases */
+        }
+        expect_erase_order(m, first);
+        TEST_ASSERT_EQUAL_CHAR('W', m[first + SECTORS].op);
         assert_hygiene();
     }
 }
 
-/* @test ARC-NVM-067 : an error while programming the no does not stop the erase */
+/* @test ARC-NVM-067 : an error while programming the no (of DECIDED, or of SETTLED) does not stop the erase */
 void test_an_error_while_programming_the_no_does_not_stop_the_erase(void)
 {
-    fee_t f;
-    mut_t m[200];
-    unsigned n;
-    bank_with(BANK0, 1U, BSIZE, FEE_READY, FEE_BLANK, FEE_BLANK);
-    begin();
-    g_spy.fail_write_at = 1U;                                         /* the no */
-    start_fee(&f, FEE_READ_WRITE, true);
-    TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
-    n = mutations(m, 200U);
-    TEST_ASSERT_EQUAL_UINT(1U + SECTORS + 4U, n);
-    TEST_ASSERT_EQUAL_HEX32(FEE_DECIDED_NO, m[0].word0);
-    expect_erase_order(m, 1U);
-    TEST_ASSERT_EQUAL_HEX32(FEE_DECIDED_YES, peek(BANK0 + 40U));
-    assert_hygiene();
+    unsigned which;
+    for (which = 1U; which <= 2U; which++) {
+        fee_t f;
+        mut_t m[200];
+        unsigned n;
+        wflash_fake_reset();
+        bank_with(BANK0, 1U, BSIZE, FEE_READY, FEE_BLANK, FEE_BLANK);
+        begin();
+        g_spy.fail_write_at = which;                                  /* the no of DECIDED, then the no of SETTLED */
+        start_fee(&f, FEE_READ_WRITE, true);
+        TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
+        n = mutations(m, 200U);
+        TEST_ASSERT_EQUAL_UINT(2U + SECTORS + 5U, n);
+        TEST_ASSERT_EQUAL_HEX32(FEE_DECIDED_NO, m[0].word0);
+        TEST_ASSERT_EQUAL_HEX32(FEE_DECIDED_NO, m[1].word0);
+        expect_erase_order(m, 2U);
+        TEST_ASSERT_EQUAL_HEX32(FEE_DECIDED_YES, peek(BANK0 + 40U));
+        TEST_ASSERT_EQUAL_HEX32(FEE_DECIDED_YES, peek(BANK0 + 44U));
+        assert_hygiene();
+    }
 }
 
 /* @test ARC-NVM-014 : an erase starts only while erases are allowed: taking the permission away stops it */
@@ -1618,20 +1675,14 @@ void test_a_failed_blank_check_in_a_save_gives_failed_or_ok_and_the_read_agrees(
 /* ============================ power cut at every step ============================ */
 
 static char     g_ctx[96];
-static unsigned g_limit_hits;
-static bool     g_first_whole;                                        /* the first format was not cut at all */
+static bool     g_first_whole;                                       /* the first format was not cut at all */
 
 /* The first format, cut at step n, and the start after it cut at step m (m < 0: not cut). The next start
  * is allowed to erase: it ends in IDLE, a save works, and the value is read then and at three later starts.
  * true if the second start was not cut at all, so no larger m needs a try.
  *
- * ONE limit stays, and the case counts it (g_limit_hits) instead of hiding it: the first cut leaves ACTIVE
- * half-written (n = 9), the second cut is in the no that ARC-NVM-067 programs before the erase (m = 0), and
- * at one boot ACTIVE and DECIDED look good enough for a save while at a later boot DECIDED reads as no.
- * ARC-NVM-068 does not revive a bank with a no, so that start is BROKEN. This needs the settling of DECIDED
- * of ARC-NVM-070 and 071 (#92 and #95). Which seeds hit it is fixed by the fake.
- * Owner decision (review of #108, finding 1): accepted for this CR; the test keeps counting exactly these
- * two cases and must not be weakened. */
+ * No exception: SETTLED (ARC-NVM-073) is the word that settles what a half-written ACTIVE and DECIDED leave open,
+ * so the case that ended in BROKEN for the seeds 7 and 18 (n = 9, m = 0) ends in IDLE too. */
 static bool first_format_case(unsigned cfg, unsigned n, int m)
 {
     fee_t f;
@@ -1659,20 +1710,14 @@ static bool first_format_case(unsigned cfg, unsigned n, int m)
         wflash_fake_power_cycle();
     }
     start_fee(&f, FEE_READ_WRITE, true);
-    TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_IDLE, fee_state(&f), g_ctx);
-    TEST_ASSERT_EQUAL_INT32_MESSAGE(0, f.active_bank, g_ctx);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_IDLE, fee_state(&f), g_ctx);   /* in bank 0, or in bank 1 after a clean switch (ARC-NVM-071) */
+    TEST_ASSERT_TRUE_MESSAGE(f.active_bank >= 0, g_ctx);
     TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_OK, do_save(&f, ID_A, 2U, v, 5U), g_ctx);
     expect_value(&f, ID_A, 2U, v, 5U);
     for (i = 0U; i < 3U; i++) {
         wflash_fake_power_cycle();
         start_fee(&f, FEE_READ_WRITE, true);
-        if (fee_state(&f) != FEE_IDLE) {                              /* only the limit above may end here */
-            TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_BROKEN, fee_state(&f), g_ctx);
-            TEST_ASSERT_EQUAL_HEX32_MESSAGE(FEE_DECIDED_NO, peek(BANK0 + 40U), g_ctx);
-            TEST_ASSERT_TRUE_MESSAGE((n == 9U) && (m == 0), g_ctx);
-            g_limit_hits++;
-            return second_whole;
-        }
+        TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_IDLE, fee_state(&f), g_ctx);
         expect_value(&f, ID_A, 2U, v, 5U);
     }
     assert_hygiene();
@@ -1686,7 +1731,6 @@ void test_a_power_cut_at_every_step_of_the_first_format_and_of_the_start_after_i
 {
     unsigned cfg;
     unsigned n;
-    g_limit_hits = 0U;
     for (cfg = 0U; cfg < CFG_ALL_MODES; cfg++) {
         n = 0U;
         do {
@@ -1700,8 +1744,6 @@ void test_a_power_cut_at_every_step_of_the_first_format_and_of_the_start_after_i
             TEST_ASSERT_TRUE(n < 200U);
         } while (!g_first_whole);                                     /* ends on a run that was not cut */
     }
-    /* of the 28 modes and seeds, the seeds 7 and 18 of the unstable one (cfg 10 and 21) hit the limit, nothing else */
-    TEST_ASSERT_EQUAL_UINT(2U, g_limit_hits);
 }
 
 /* One cut of a save at step n. true if the save was not cut at all. */
