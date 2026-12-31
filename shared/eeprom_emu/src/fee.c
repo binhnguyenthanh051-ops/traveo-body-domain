@@ -347,6 +347,9 @@ fee_init_t fee_init(fee_t *f, const fee_area_t *area, const hal_flash_if_t *flas
         f->other_ready  = false;
         f->rs_off       = 0U;
         f->rs_read      = false;
+        f->adv_pending  = false;
+        f->adv_step     = FEE_ADV_SECTOR;
+        f->adv_index    = 0U;
         f->sw_phase     = FEE_SW_ERASE_DECIDED_BLANK;
         f->sw_step      = FEE_SWS_READY;
         f->sw_target    = 1U;
@@ -1796,6 +1799,7 @@ static void switch_init(fee_t *f)
     for (i = 0U; i < FEE_INDEX_MAX; i++) {
         f->ix_conv[i] = false;
     }
+    f->adv_pending = false;             /* the switch itself takes care of the bank: no erase in advance runs next to it */
     f->sw_target   = (uint8_t)(1 - f->active_bank);
     f->sw_tries    = 1U;
     f->sw_touched  = false;
@@ -1904,6 +1908,7 @@ static void switch_no_step(fee_t *f)
 /* The target is the active bank now: everything it holds was copied and read back. The save goes on in it. */
 /* @impl ARC-NVM-050 : the newest value of every ID is in the new bank, in the order the IDs were first seen */
 /* @impl ARC-NVM-051 : an invalidated ID is not copied: it leaves the index; a damaged or lost one is a lost entry now */
+/* @impl ARC-NVM-056 : the switch ends, and the old bank waits for its erase in advance (advance_step) */
 static void switch_complete(fee_t *f)
 {
     uint32_t i;
@@ -1934,7 +1939,10 @@ static void switch_complete(fee_t *f)
     f->entry_count   = f->sw_slots;
     f->low_data      = f->sw_low;
     f->walk_low      = f->sw_low;
-    f->other_ready   = false;           /* the old bank is dirty: it is erased by the next switch that needs it */
+    f->other_ready   = false;           /* the old bank is dirty: erased in advance (ARC-NVM-056), or by the next switch that needs it */
+    f->adv_pending   = true;
+    f->adv_step      = FEE_ADV_SECTOR;
+    f->adv_index     = 0U;
     f->wr_must_switch = false;          /* the new bank has no entry of which the place is in doubt */
     f->wr_issued     = false;           /* an entry of the first try stays in the old bank; the entry that follows is a new one */
     if (f->sw_start) {
@@ -2390,6 +2398,72 @@ static void save_step(fee_t *f)
     }
 }
 
+/* ---- the erase in advance of the old bank (nvm.md 5.2, ARC-NVM-056, 057) ---- */
+
+/* The erase in advance ends, done or not. The state goes back to IDLE; `other_ready` says which. */
+static void advance_end(fee_t *f, bool ready)
+{
+    f->adv_pending = false;
+    f->other_ready = ready;
+    f->state       = FEE_IDLE;
+}
+
+/* The program call of READY, with a buffer of its own: a request between two steps uses the step buffers of Fee. */
+static void advance_ready(fee_t *f)
+{
+    uint8_t w[MARK_BYTES];
+    put_le32(w, FEE_READY);
+    if (f->flash->write(f->area.bank_addr[1 - f->active_bank] + HDR_READY_OFFSET, w, (size_t)MARK_BYTES) == 0) {
+        f->adv_step = FEE_ADV_VERIFY;
+    } else {
+        advance_end(f, false);          /* ARC-NVM-057: no READY, the next switch erases the bank */
+    }
+}
+
+/* The read back of READY: blank check, then read, in one call (a request must not come between them: ARC-NVM-020). */
+static void advance_verify(fee_t *f)
+{
+    uint32_t addr = f->area.bank_addr[1 - f->active_bank] + HDR_READY_OFFSET;
+    bool     good = false;
+
+    if (flash_blank(f, addr, MARK_BYTES) == 0) {
+        uint8_t r[MARK_BYTES];
+        good =(f->flash->read_checked(addr, r, (size_t)MARK_BYTES) == 0) && (le32(r) == FEE_READY);
+    }
+    advance_end(f, good);
+}
+
+/* @impl ARC-NVM-056 : after a switch, the old bank is erased as soon as erases are allowed, one sector a call (the one with the header
+ * last), then READY is programmed and read back. It is not a job: the state is BUSY_INTERNAL, a request is accepted between two steps
+ * and done first, and every step is one flash call.
+ * @impl ARC-NVM-057 : a step that fails ends the erase in advance: Fee goes on saving in the active bank, and the next switch that needs the
+ * bank erases it (switch_init sees no READY).
+ * @impl ARC-NVM-014 : a step starts only while fee_allow_erase is on; without it the state is IDLE, and the erase waits */
+static void advance_step(fee_t *f)
+{
+    if (!f->erase_allowed) {
+        f->state = FEE_IDLE;
+    } else {
+        f->state = FEE_BUSY_INTERNAL;
+        if (f->adv_step == FEE_ADV_SECTOR) {
+            uint32_t sectors = f->area.bank_size / f->flash->sector_size;
+            uint32_t sector  = (f->adv_index + 1U) % sectors;                /* 1, 2, ... and sector 0 last */
+            if (f->flash->erase_sector(f->area.bank_addr[1 - f->active_bank] + (sector * f->flash->sector_size)) != 0) {
+                advance_end(f, false);
+            } else {
+                f->adv_index++;
+                if (f->adv_index >= sectors) {
+                    f->adv_step = FEE_ADV_READY;
+                }
+            }
+        } else if (f->adv_step == FEE_ADV_READY) {
+            advance_ready(f);
+        } else {
+            advance_verify(f);
+        }
+    }
+}
+
 /* @impl ARC-NVM-011 : at most one flash call per call: a blank check or a read of 32 bytes at most, or one program or erase call */
 /* @impl ARC-NVM-013 : FEE_READ_ONLY never erases or programs: no request can start a job that does, and the start does not in this mode */
 void fee_main(fee_t *f)
@@ -2403,8 +2477,14 @@ void fee_main(fee_t *f)
             } else {
                 read_step(f);
             }
+        } else if ((f->state == FEE_IDLE) || (f->state == FEE_BUSY_INTERNAL)) {
+            if (f->adv_pending) {
+                advance_step(f);        /* no job runs: the erase in advance goes on (ARC-NVM-056) */
+            } else {
+                f->state = FEE_IDLE;
+            }
         } else {
-            /* IDLE, or BROKEN: nothing to do */
+            /* BROKEN: nothing to do */
         }
     }
 }
@@ -2416,7 +2496,7 @@ void fee_main(fee_t *f)
 /* @impl ARC-NVM-015 : fee_info is cleared here and set only by a read that gave a value (or its length) */
 bool fee_read(fee_t *f, uint16_t id, uint8_t *dst, uint16_t size)
 {
-    bool accepted = (f != NULL) && (dst != NULL) && (f->state == FEE_IDLE);
+    bool accepted = (f != NULL) && (dst != NULL) && ((f->state == FEE_IDLE) || (f->state == FEE_BUSY_INTERNAL));
     if (accepted) {
         read_job_reset(f);
         f->job          = FEE_JOB_READ;
@@ -2455,7 +2535,8 @@ static void save_job_begin(fee_t *f, uint16_t id, uint8_t version, fee_kind_t ki
 /* Only the writing mode, only in IDLE (ARC-NVM-010), and only with a started area. */
 static bool can_write(const fee_t *f)
 {
-    return (f != NULL) && (f->mode == FEE_READ_WRITE) && (f->state == FEE_IDLE) && (f->active_bank >= 0);
+    return (f != NULL) && (f->mode == FEE_READ_WRITE) && ((f->state == FEE_IDLE) || (f->state == FEE_BUSY_INTERNAL)) &&
+           (f->active_bank >= 0);
 }
 
 /* @impl ARC-NVM-010 : a request during a job, before the start has finished, or in read-only mode is refused and changes nothing */

@@ -14,8 +14,10 @@
  * Where the last entry is not complete, or a decision is not settled (ARC-NVM-071), the start of the writing mode
  * copies everything into a clean bank before it accepts a request: the same switch as in a save, run in the state
  * FEE_STARTING. Word 11 of a bank header, SETTLED, repeats the decision of the bank (ARC-NVM-073).
- * Not yet built: fee_clear is refused; the old bank is erased only when the next switch needs it
- * (not in advance). Fee reaches the flash only
+ * After a switch, fee_main erases the old bank in advance, one sector a call, while erases are allowed and no
+ * job runs, then programs READY (ARC-NVM-056); the state is FEE_BUSY_INTERNAL meanwhile, and a request in that
+ * state is accepted and done before the next step. If a step fails, the next switch erases the bank (ARC-NVM-057).
+ * Not yet built: fee_clear is refused. Fee reaches the flash only
  * through hal_flash_if_t (ARC-NVM-002) and includes no vendor header.
  *
  * Calling: one task calls fee_main(); the other functions are called from that task too, there is
@@ -192,6 +194,14 @@ typedef enum
     FEE_SWS_BANK_SETTLED            /* yes of the bank once more, after DECIDED was read back (ARC-NVM-073) */
 } fee_sw_step_t;
 
+/* The steps of the erase in advance of the old bank (nvm.md 5.2, ARC-NVM-056). One flash call each, in BUSY_INTERNAL. */
+typedef enum
+{
+    FEE_ADV_SECTOR = 0,             /* one sector a call, the one with the header last */
+    FEE_ADV_READY,                  /* the program call of READY */
+    FEE_ADV_VERIFY                  /* its blank check and read back, in one call */
+} fee_adv_t;
+
 /* Why a scan of the bank that is not active ended. */
 typedef enum
 {
@@ -343,6 +353,11 @@ typedef struct
     bool                  other_ready;      /* READY is good, and every other word is blank: no erase before a switch */
     uint32_t              rs_off;           /* bytes of the scan so far */
     bool                  rs_read;          /* the blank check of READY is done, its read is next */
+
+    /* the erase in advance of the old bank after a switch (ARC-NVM-056, 057) */
+    bool                  adv_pending;      /* a switch ended, and the old bank is not erased and ready yet */
+    fee_adv_t             adv_step;
+    uint32_t              adv_index;        /* sectors erased so far */
 
     /* the bank switch, inside a save job */
     fee_sw_phase_t        sw_phase;
