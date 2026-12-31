@@ -11,9 +11,11 @@
  * gives it *no*, and the save goes on in the other bank; a failed step of a switch erases the target and
  * runs the switch once more. Never a third try: then the save ends with FEE_FAILED, or with
  * FEE_ERASE_NEEDED if the second try needs an erase and none is allowed.
+ * Where the last entry is not complete, or a decision is not settled (ARC-NVM-071), the start of the writing mode
+ * copies everything into a clean bank before it accepts a request: the same switch as in a save, run in the state
+ * FEE_STARTING. Word 11 of a bank header, SETTLED, repeats the decision of the bank (ARC-NVM-073).
  * Not yet built: fee_clear is refused; the old bank is erased only when the next switch needs it
- * (not in advance). Where a decision needs a clean
- * bank (ARC-NVM-071), the start of the writing mode ends in FEE_BROKEN. Fee reaches the flash only
+ * (not in advance). Fee reaches the flash only
  * through hal_flash_if_t (ARC-NVM-002) and includes no vendor header.
  *
  * Calling: one task calls fee_main(); the other functions are called from that task too, there is
@@ -93,6 +95,11 @@ typedef struct
     bool     decided_no;
     bool     decided_blank; /* DECIDED is blank: the writing mode may decide it (ARC-NVM-070) */
     bool     decided_bad;   /* DECIDED is not blank, but can't be read */
+    bool     settled_yes;   /* SETTLED, word 11: the decision once more (ARC-NVM-073) */
+    bool     settled_no;
+    bool     settled_blank; /* SETTLED is blank: the writing mode may settle it */
+    bool     settled_bad;   /* SETTLED is not blank, but can't be read */
+    bool     nonblank;      /* a header word other than READY is not blank (ARC-NVM-073) */
     bool     trace;         /* an entry place has good words 0 to 3 or a good VALID (ARC-NVM-061) */
     uint32_t number;
 } fee_bank_scan_t;
@@ -105,24 +112,29 @@ typedef enum
     FEE_PH_ACTIVE_READ,
     FEE_PH_DECIDED_BLANK,
     FEE_PH_DECIDED_READ,
+    FEE_PH_SETTLED_BLANK,
+    FEE_PH_SETTLED_READ,
     FEE_PH_ENTRY_BLANK,         /* the walk through the entries of the active bank: a whole entry ... */
     FEE_PH_ENTRY_READ,          /* ... words 0 to 3 ... */
     FEE_PH_ENTRY_VALID_BLANK,   /* ... VALID ... */
     FEE_PH_ENTRY_VALID_READ,
     FEE_PH_ENTRY_DECIDED_BLANK, /* ... and DECIDED */
     FEE_PH_ENTRY_DECIDED_READ,
-    FEE_PH_DECIDE,              /* writing mode: yes or no into the DECIDED of the last entry and the headers */
+    FEE_PH_DECIDE,              /* writing mode: yes or no into the DECIDED of the last entry and the headers, SETTLED, each read back */
     FEE_PH_TRACE_BLANK,         /* no active bank: every entry place of both banks, for a trace of data */
     FEE_PH_TRACE_HEAD,
     FEE_PH_TRACE_VALID_BLANK,
     FEE_PH_TRACE_VALID_READ,
     FEE_PH_BANK_BLANK,          /* writing mode, no data: is bank 0 blank? 32 bytes a step */
     FEE_PH_ERASE_DECIDED_BLANK, /* bank 0 is erased: first, is DECIDED blank? */
-    FEE_PH_ERASE_NO,            /* the no */
+    FEE_PH_ERASE_NO,            /* the no of DECIDED */
+    FEE_PH_ERASE_SETTLED_BLANK, /* is SETTLED blank? */
+    FEE_PH_ERASE_NO_SETTLED,    /* the no of SETTLED */
     FEE_PH_ERASE_SECTOR,        /* one sector a step, the one with the header last */
     FEE_PH_FORMAT_WRITE,        /* bank 0 gets number 1: one program call a step ... */
     FEE_PH_FORMAT_VERIFY,       /* ... and its read back */
     FEE_PH_OTHER_READY,         /* writing mode, the end of the start: is the bank that is not active ready? 32 bytes a step */
+    FEE_PH_SWITCH,              /* writing mode: the copy to a clean bank (ARC-NVM-071), the steps of fee_sw_phase_t */
     FEE_PH_DONE
 } fee_phase_t;
 
@@ -176,7 +188,8 @@ typedef enum
     FEE_SWS_VALID,
     FEE_SWS_DECIDED,                /* yes of the entry */
     FEE_SWS_ACTIVE,                 /* every copied entry was read back */
-    FEE_SWS_BANK_DECIDED            /* yes of the bank */
+    FEE_SWS_BANK_DECIDED,           /* yes of the bank */
+    FEE_SWS_BANK_SETTLED            /* yes of the bank once more, after DECIDED was read back (ARC-NVM-073) */
 } fee_sw_step_t;
 
 /* Why a scan of the bank that is not active ended. */
@@ -224,8 +237,7 @@ typedef enum
 {
     FEE_DEC_NONE = 0,           /* nothing: DECIDED is not blank, or there is no entry */
     FEE_DEC_YES,                /* DECIDED is blank and VALID is good */
-    FEE_DEC_NO,                 /* DECIDED is blank and VALID is not good */
-    FEE_DEC_OPEN                /* DECIDED can't be read and VALID is not good: yes or no, nobody knows (ARC-NVM-071) */
+    FEE_DEC_NO                  /* DECIDED is blank and VALID is not good */
 } fee_dec_t;
 
 /* The state of one Fee. Treat it as private; `active_bank` and `active_number` may be read
@@ -255,8 +267,15 @@ typedef struct
     bool                  walk_by_limit;    /* the walk ended because no slot fits any more, not at a blank slot */
     fee_dec_t             last_dec;         /* what the last entry needs */
     bool                  last_limits;      /* the last entry lowered walk_low */
+    bool                  last_complete;    /* the last entry is complete (ARC-NVM-034), or there is none */
+    bool                  last_unsettled;   /* its DECIDED is not blank, and can't be read or is neither yes nor no (ARC-NVM-071) */
     uint32_t              last_slot;        /* bytes from the start of the bank to the last entry */
-    uint8_t               dec_step;         /* 0 the last entry, 1 and 2 the headers */
+    uint8_t               dec_step;         /* 0 the last entry, 1 and 2 the DECIDED of the headers, 3 and 4 their SETTLED */
+    bool                  dec_pending;      /* a mark was programmed, its read back is next (dec_cur) */
+    uint8_t               dec_cur;          /* the step of that mark */
+    bool                  start_unsettled;  /* a decision of this start is not settled: the copy to a clean bank follows (ARC-NVM-071) */
+    bool                  sw_pending;       /* the scan of the other bank ends in the copy to a clean bank, not in IDLE */
+    bool                  sw_start;         /* the switch that runs is the one of the start, not of a save */
     uint8_t               buf[32U];         /* the step buffer: no read is longer */
     uint8_t               wbuf[32U];        /* what a program call writes; its read back is compared with it */
 
