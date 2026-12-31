@@ -2358,9 +2358,377 @@ void test_a_value_taken_as_lost_in_the_first_try_only_is_not_lost_after_the_seco
     TEST_ASSERT_TRUE(conversions > 0U);
 }
 
+/* ======================= the old bank is erased in advance (ARC-NVM-056, 057) ======================= */
+
+/* Bank 0 is full, erases are allowed, Fee is started; a save of ID_B switches to bank 1. The counts start from zero after it. */
+static void after_a_switch(fee_t *f, unsigned cfg)
+{
+    configure_fake(cfg);
+    full_bank_0(1U);
+    begin();
+    start_fee(f, FEE_READ_WRITE, true);
+    TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(f));
+    save_ok(f, ID_B, 2U, (const uint8_t *)"abcde", 5U);
+    TEST_ASSERT_EQUAL_INT32(1, f->active_bank);
+    check_and_begin();
+}
+
+static void expect_both_values(fee_t *f)
+{
+    expect_value(f, ID_A, 1U, D8, 8U);
+    expect_value(f, ID_B, 2U, (const uint8_t *)"abcde", 5U);
+}
+
+/* Calls fee_main until the state is no longer BUSY_INTERNAL. Returns the number of calls. */
+static unsigned run_advance(fee_t *f)
+{
+    unsigned n = 0U;
+    do {
+        main_call(f);
+        n++;
+    } while ((fee_state(f) == FEE_BUSY_INTERNAL) && (n < 1000U));
+    return n;
+}
+
+/* @test ARC-NVM-056 : after a switch, with erases allowed and no job, fee_main erases the old bank, one sector per call, the one with the header last */
+/* @test ARC-NVM-056 : then it programs READY, and the state is BUSY_INTERNAL meanwhile */
+/* @test ARC-NVM-016 : fee_erase_due is true from the switch until READY was programmed, and false after it */
+void test_after_a_switch_the_old_bank_is_erased_one_sector_per_call_then_ready(void)
+{
+    fee_t f;
+    unsigned i;
+    unsigned n;
+    after_a_switch(&f, 0U);
+    TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
+    TEST_ASSERT_TRUE(fee_erase_due(&f));                              /* from the switch on */
+    for (i = 1U; i <= SECTORS; i++) {
+        main_call(&f);
+        TEST_ASSERT_EQUAL_UINT(i, g_spy.erase_calls);                 /* one sector per call */
+        TEST_ASSERT_EQUAL_UINT(0U, g_spy.write_calls);
+        TEST_ASSERT_EQUAL_INT(FEE_BUSY_INTERNAL, fee_state(&f));
+        TEST_ASSERT_TRUE(fee_erase_due(&f));
+    }
+    TEST_ASSERT_EQUAL_HEX32(BANK0, g_log[g_spy.log_n - 1U].addr);     /* the sector with the header last */
+    TEST_ASSERT_EQUAL_CHAR('E', g_log[g_spy.log_n - 1U].op);
+    n = run_advance(&f);                                              /* READY, and its read back */
+    TEST_ASSERT_TRUE(n >= 2U);
+    TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
+    TEST_ASSERT_FALSE(fee_erase_due(&f));
+    TEST_ASSERT_EQUAL_UINT(SECTORS, g_spy.erase_calls);
+    TEST_ASSERT_EQUAL_UINT(1U, g_spy.write_calls);
+    TEST_ASSERT_TRUE(flash_bank_is_ready(BANK0));
+    TEST_ASSERT_EQUAL_HEX32(FEE_READY, peek(BANK0 + 32U));
+    for (i = 0U; i < SECTORS; i++) {
+        TEST_ASSERT_EQUAL_UINT(1U, wflash_fake_erase_count(BANK0 + (i * WF_SECTOR_SIZE)));     /* once each */
+        TEST_ASSERT_EQUAL_UINT(1U, wflash_fake_erase_count(BANK1 + (i * WF_SECTOR_SIZE)));     /* the target of the switch: untouched since */
+    }
+    for (i = 0U; i < 20U; i++) { main_call(&f); }                     /* nothing more to do */
+    TEST_ASSERT_EQUAL_UINT(SECTORS, g_spy.erase_calls);
+    TEST_ASSERT_EQUAL_UINT(1U, g_spy.write_calls);
+    TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
+    TEST_ASSERT_FALSE(fee_erase_due(&f));
+    expect_both_values(&f);
+    assert_hygiene();
+}
+
+/* @test ARC-NVM-056 : without the permission the old bank is not erased, and the state stays IDLE; with it, the erase begins */
+/* @test ARC-NVM-014 : the permission taken away between two sectors stops the erase there */
+void test_the_advance_erase_waits_for_the_permission(void)
+{
+    fee_t f;
+    unsigned i;
+    after_a_switch(&f, 0U);
+    fee_allow_erase(&f, false);
+    for (i = 0U; i < 20U; i++) { main_call(&f); }
+    TEST_ASSERT_EQUAL_UINT(0U, g_spy.erase_calls + g_spy.write_calls);
+    TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
+    TEST_ASSERT_TRUE(fee_erase_due(&f));
+    fee_allow_erase(&f, true);
+    for (i = 0U; i < 5U; i++) { main_call(&f); }
+    TEST_ASSERT_EQUAL_UINT(5U, g_spy.erase_calls);
+    fee_allow_erase(&f, false);
+    for (i = 0U; i < 20U; i++) { main_call(&f); }
+    TEST_ASSERT_EQUAL_UINT(5U, g_spy.erase_calls);                    /* none after the permission went */
+    TEST_ASSERT_TRUE(fee_erase_due(&f));
+    fee_allow_erase(&f, true);
+    run_advance(&f);
+    TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
+    TEST_ASSERT_FALSE(fee_erase_due(&f));
+    TEST_ASSERT_EQUAL_UINT(SECTORS, g_spy.erase_calls);
+    TEST_ASSERT_TRUE(flash_bank_is_ready(BANK0));
+    expect_both_values(&f);
+    assert_hygiene();
+}
+
+/* @test ARC-NVM-056 : a request between two sectors, or between the last sector and READY, or before the read back of READY, is accepted and done before the next step */
+void test_a_request_between_two_steps_of_the_advance_erase_is_done_first(void)
+{
+    unsigned k;
+    for (k = 1U; k <= (SECTORS + 1U); k++) {                          /* k steps of the erase, then a request */
+        fee_t f;
+        unsigned i;
+        unsigned erases;
+        unsigned writes;
+        uint8_t buf[8];
+        after_a_switch(&f, 0U);
+        for (i = 0U; i < k; i++) { main_call(&f); }
+        TEST_ASSERT_EQUAL_INT(FEE_BUSY_INTERNAL, fee_state(&f));
+        erases = g_spy.erase_calls;
+        writes = g_spy.write_calls;
+        if ((k % 2U) == 0U) {
+            TEST_ASSERT_TRUE(fee_write(&f, ID_C, 3U, (const uint8_t *)"xyz", 3U));
+            TEST_ASSERT_EQUAL_INT(FEE_BUSY, fee_state(&f));
+            run_job(&f);
+            TEST_ASSERT_EQUAL_INT(FEE_OK, fee_result(&f));
+            TEST_ASSERT_EQUAL_UINT(erases, g_spy.erase_calls);        /* done before the next sector */
+            TEST_ASSERT_EQUAL_UINT(writes + 4U, g_spy.write_calls);   /* its entry: four program calls */
+        } else {
+            TEST_ASSERT_TRUE(fee_read(&f, ID_B, buf, (uint16_t)sizeof buf));
+            TEST_ASSERT_EQUAL_INT(FEE_BUSY, fee_state(&f));
+            run_job(&f);
+            TEST_ASSERT_EQUAL_INT(FEE_OK, fee_result(&f));
+            TEST_ASSERT_EQUAL_MEMORY("abcde", buf, 5U);
+            TEST_ASSERT_EQUAL_UINT(erases, g_spy.erase_calls);
+            TEST_ASSERT_EQUAL_UINT(writes, g_spy.write_calls);
+        }
+        run_advance(&f);                                              /* the erase goes on after the job, and ends */
+        TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
+        TEST_ASSERT_FALSE(fee_erase_due(&f));
+        TEST_ASSERT_TRUE(flash_bank_is_ready(BANK0));
+        TEST_ASSERT_EQUAL_UINT(SECTORS, g_spy.erase_calls);
+        expect_both_values(&f);
+        if ((k % 2U) == 0U) {
+            expect_value(&f, ID_C, 3U, (const uint8_t *)"xyz", 3U);
+        }
+        assert_hygiene();
+    }
+}
+
+/* @test ARC-NVM-056 : a save that needs a switch while the old bank is half erased erases that bank from its start for the switch, and all values stay */
+void test_a_switch_in_the_middle_of_the_advance_erase_restarts_the_erase(void)
+{
+    fee_t f;
+    unsigned i;
+    unsigned ver = 1U;
+    after_a_switch(&f, 0U);
+    for (i = 0U; i < 10U; i++) { main_call(&f); }
+    TEST_ASSERT_EQUAL_UINT(10U, g_spy.erase_calls);
+    while ((f.active_bank == 1) && (ver < 300U)) {                    /* saves, with a main call between them */
+        ver++;
+        save_saved(&f, ID_A, (uint8_t)ver, 200U);
+        main_call(&f);
+    }
+    TEST_ASSERT_EQUAL_INT32(0, f.active_bank);
+    expect_saved(&f, ID_A, (uint8_t)ver, 200U);
+    expect_value(&f, ID_B, 2U, (const uint8_t *)"abcde", 5U);
+    wflash_fake_power_cycle();
+    check_and_begin();
+    start_fee(&f, FEE_READ_WRITE, true);
+    expect_saved(&f, ID_A, (uint8_t)ver, 200U);
+    expect_value(&f, ID_B, 2U, (const uint8_t *)"abcde", 5U);
+    assert_hygiene();
+}
+
+/* @test ARC-NVM-056 : when the bank was erased in advance, a later switch makes no erase call */
+/* @test ARC-NVM-054 : and that bank is used as it is: READY is good and all else is blank */
+void test_a_later_switch_after_the_advance_erase_makes_no_erase_call(void)
+{
+    fee_t f;
+    unsigned ver = 1U;
+    after_a_switch(&f, 0U);
+    run_advance(&f);
+    TEST_ASSERT_FALSE(fee_erase_due(&f));
+    check_and_begin();
+    while ((f.active_bank == 1) && (ver < 300U)) {
+        ver++;
+        save_saved(&f, ID_A, (uint8_t)ver, 200U);
+    }
+    TEST_ASSERT_EQUAL_INT32(0, f.active_bank);                        /* it switched back */
+    TEST_ASSERT_EQUAL_UINT(0U, g_spy.erase_calls);
+    TEST_ASSERT_TRUE(fee_erase_due(&f));                              /* and the bank it left is the next to erase */
+    expect_saved(&f, ID_A, (uint8_t)ver, 200U);
+    expect_value(&f, ID_B, 2U, (const uint8_t *)"abcde", 5U);
+    run_advance(&f);                                                  /* the same again, the other way round */
+    TEST_ASSERT_FALSE(fee_erase_due(&f));
+    TEST_ASSERT_TRUE(flash_bank_is_ready(BANK1));
+    TEST_ASSERT_EQUAL_UINT(SECTORS, g_spy.erase_calls);
+    assert_hygiene();
+}
+
+/* The saves after a cut, until the bank switches again: the bank that was cut is erased again before it is used (a program call
+ * on a word that is not erased would be a violation of the fake). Returns the last version of ID_A. */
+static uint8_t saves_until_switch_back(fee_t *f, uint8_t ver)
+{
+    unsigned n = 0U;
+    int32_t bank = f->active_bank;
+    while ((f->active_bank == bank) && (n < 300U)) {
+        ver++;
+        save_saved(f, ID_A, ver, 200U);
+        n++;
+    }
+    TEST_ASSERT_TRUE(f->active_bank != bank);
+    return ver;
+}
+
+/* One cut at step n of the advance erase. true if the erase was not cut at all. */
+static bool advance_cut_case(unsigned cfg, unsigned n)
+{
+    fee_t f;
+    unsigned before;
+    bool whole;
+    uint8_t ver = 1U;
+    (void)snprintf(g_ctx, sizeof g_ctx, "advance: cfg=%u cut n=%u", cfg, n);
+    after_a_switch(&f, cfg);
+    before = wflash_fake_steps();
+    wflash_fake_fail_after((int)n);
+    (void)run_advance(&f);                                            /* ends in IDLE, whole or cut */
+    whole = (wflash_fake_steps() - before) <= n;
+    wflash_fake_power_cycle();
+    check_and_begin();
+    start_fee(&f, FEE_READ_WRITE, true);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_IDLE, fee_state(&f), g_ctx);
+    expect_value(&f, ID_A, 1U, D8, 8U);
+    expect_value(&f, ID_B, 2U, (const uint8_t *)"abcde", 5U);
+    /* the next switch finds the bank erased, or erases it first: a save that makes it, and one more switch after it */
+    ver = saves_until_switch_back(&f, ver);
+    expect_saved(&f, ID_A, ver, 200U);
+    expect_value(&f, ID_B, 2U, (const uint8_t *)"abcde", 5U);
+    wflash_fake_power_cycle();
+    start_fee(&f, FEE_READ_WRITE, true);
+    expect_saved(&f, ID_A, ver, 200U);
+    expect_value(&f, ID_B, 2U, (const uint8_t *)"abcde", 5U);
+    assert_hygiene();
+    return whole;
+}
+
+/* @test ARC-NVM-056 : a power cut at every step of the advance erase, in every mode of the fake: after the reset all values are correct */
+/* @test ARC-NVM-054 : and the bank is erased again before it is used, unless it is ready: no word is programmed twice */
+void test_a_power_cut_at_every_step_of_the_advance_erase_in_every_mode(void)
+{
+    unsigned cfg;
+    for (cfg = 0U; cfg < CFG_ALL_MODES; cfg++) {
+        unsigned n = 0U;
+        while (!advance_cut_case(cfg, n)) {
+            n++;
+            TEST_ASSERT_TRUE(n < 500U);
+        }
+        TEST_ASSERT_TRUE(n > SECTORS);                                /* every sector, and READY, was cut in turn */
+    }
+}
+
+/* @test ARC-NVM-057 : if the advance erase reports an error, saves go on with FEE_OK until the active bank is full */
+/* @test ARC-NVM-057 : the next switch tries the erase again, and it works this time: that save ends with FEE_OK */
+void test_a_failed_advance_erase_is_tried_again_by_the_next_switch(void)
+{
+    fee_t f;
+    unsigned ver = 1U;
+    unsigned i;
+    unsigned erases;
+    after_a_switch(&f, 0U);
+    g_spy.fail_erase_at = 1U;                                         /* only the first erase call of the advance fails */
+    run_advance(&f);
+    TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
+    TEST_ASSERT_TRUE(fee_erase_due(&f));                              /* still not ready */
+    erases = g_spy.erase_calls;
+    TEST_ASSERT_EQUAL_UINT(1U, erases);
+    for (i = 0U; i < 20U; i++) { main_call(&f); }
+    TEST_ASSERT_EQUAL_UINT(erases, g_spy.erase_calls);                /* not tried again by itself */
+    while ((f.active_bank == 1) && (ver < 300U)) {
+        ver++;
+        TEST_ASSERT_EQUAL_INT(FEE_OK, do_save(&f, ID_A, (uint8_t)ver,
+                                              (const uint8_t *)"0123456789012345678901234567890123456789", 40U));
+    }
+    TEST_ASSERT_EQUAL_INT32(0, f.active_bank);                        /* the switch tried the erase, and it worked */
+    TEST_ASSERT_EQUAL_UINT(erases + SECTORS, g_spy.erase_calls);
+    expect_value(&f, ID_A, (uint8_t)ver, (const uint8_t *)"0123456789012345678901234567890123456789", 40U);
+    expect_value(&f, ID_B, 2U, (const uint8_t *)"abcde", 5U);
+    assert_hygiene();
+}
+
+/* @test ARC-NVM-057 : the erase fails again at the next switch: the save ends with FEE_FAILED, and everything can be read */
+void test_a_second_failed_erase_ends_the_save_with_failed_and_everything_is_readable(void)
+{
+    fee_t f;
+    unsigned ver = 1U;
+    fee_result_t r = FEE_OK;
+    unsigned erases;
+    after_a_switch(&f, 0U);
+    g_spy.fail_erase_from = 1U;                                       /* every erase call fails */
+    run_advance(&f);
+    TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
+    TEST_ASSERT_TRUE(fee_erase_due(&f));
+    erases = g_spy.erase_calls;
+    TEST_ASSERT_TRUE(erases >= 1U);
+    while ((r == FEE_OK) && (ver < 300U)) {
+        ver++;
+        r = do_save(&f, ID_A, (uint8_t)ver, (const uint8_t *)"0123456789012345678901234567890123456789", 40U);
+        if (r == FEE_OK) {
+            TEST_ASSERT_EQUAL_UINT(erases, g_spy.erase_calls);        /* no erase while the active bank has room */
+        }
+    }
+    TEST_ASSERT_TRUE(ver > 20U);                                      /* it went on with FEE_OK first */
+    TEST_ASSERT_EQUAL_INT(FEE_FAILED, r);
+    TEST_ASSERT_TRUE(g_spy.erase_calls > erases);                     /* the switch tried the erase again */
+    TEST_ASSERT_EQUAL_INT32(1, f.active_bank);
+    expect_value(&f, ID_A, (uint8_t)(ver - 1U), (const uint8_t *)"0123456789012345678901234567890123456789", 40U);
+    expect_value(&f, ID_B, 2U, (const uint8_t *)"abcde", 5U);
+    wflash_fake_power_cycle();
+    g_spy.fail_erase_from = 0U;
+    start_fee(&f, FEE_READ_WRITE, true);
+    expect_value(&f, ID_A, (uint8_t)(ver - 1U), (const uint8_t *)"0123456789012345678901234567890123456789", 40U);
+    expect_value(&f, ID_B, 2U, (const uint8_t *)"abcde", 5U);
+    assert_hygiene();
+}
+
+/* @test ARC-NVM-057 : the same when the program call of READY reports an error: no READY, the due flag stays, saves go on, the next switch erases */
+void test_a_failed_ready_after_the_advance_erase_is_the_same_as_a_failed_erase(void)
+{
+    fee_t f;
+    unsigned ver = 1U;
+    after_a_switch(&f, 0U);
+    g_spy.fail_write_at = 1U;                                         /* the first program call: READY */
+    run_advance(&f);
+    TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
+    TEST_ASSERT_TRUE(fee_erase_due(&f));
+    TEST_ASSERT_EQUAL_UINT(SECTORS, g_spy.erase_calls);
+    while ((f.active_bank == 1) && (ver < 300U)) {
+        ver++;
+        save_saved(&f, ID_A, (uint8_t)ver, 100U);
+    }
+    TEST_ASSERT_EQUAL_INT32(0, f.active_bank);
+    TEST_ASSERT_EQUAL_UINT(2U * SECTORS, g_spy.erase_calls);          /* erased again by the switch */
+    expect_saved(&f, ID_A, (uint8_t)ver, 100U);
+    expect_value(&f, ID_B, 2U, (const uint8_t *)"abcde", 5U);
+    assert_hygiene();
+}
+
+/* @test ARC-NVM-013 : read-only never erases in advance (nothing is switched, nothing is due) */
+void test_read_only_never_erases_in_advance(void)
+{
+    fee_t f;
+    unsigned i;
+    full_bank_0(1U);
+    begin();
+    start_fee(&f, FEE_READ_ONLY, true);
+    for (i = 0U; i < 50U; i++) { main_call(&f); }
+    TEST_ASSERT_EQUAL_UINT(0U, g_spy.write_calls + g_spy.erase_calls);
+    TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
+    assert_hygiene();
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_after_a_switch_the_old_bank_is_erased_one_sector_per_call_then_ready);
+    RUN_TEST(test_the_advance_erase_waits_for_the_permission);
+    RUN_TEST(test_a_request_between_two_steps_of_the_advance_erase_is_done_first);
+    RUN_TEST(test_a_switch_in_the_middle_of_the_advance_erase_restarts_the_erase);
+    RUN_TEST(test_a_later_switch_after_the_advance_erase_makes_no_erase_call);
+    RUN_TEST(test_a_power_cut_at_every_step_of_the_advance_erase_in_every_mode);
+    RUN_TEST(test_a_failed_advance_erase_is_tried_again_by_the_next_switch);
+    RUN_TEST(test_a_second_failed_erase_ends_the_save_with_failed_and_everything_is_readable);
+    RUN_TEST(test_a_failed_ready_after_the_advance_erase_is_the_same_as_a_failed_erase);
+    RUN_TEST(test_read_only_never_erases_in_advance);
     RUN_TEST(test_an_entry_place_that_is_still_blank_after_a_failed_save_is_not_used_up);
     RUN_TEST(test_a_blank_check_of_the_entry_that_fails_makes_the_next_save_switch_first);
     RUN_TEST(test_an_entry_is_tried_twice_and_never_a_third_time);
