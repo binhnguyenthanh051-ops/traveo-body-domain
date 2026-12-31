@@ -1219,9 +1219,13 @@ void test_new_data_ends_where_the_lowest_data_begins(void)
     bool data_write = false;
     start_fee(&f, FEE_READ_WRITE, true);
     add_data_entry(BANK0, 0U, ID_B, 1U, d, 8U, 0x1FF8U);
-    /* a good head without VALID and DECIDED: a save that was cut. Its data place counts as well. */
+    /* a good head with a no and without VALID: a save that was cut. Its data place counts as well. A complete entry follows it,
+     * so the start stays in this bank (a last entry that is not complete would make it switch, ARC-NVM-071). */
     add_head(BANK0, 1U, ID_C, 1U, d, 8U, 0x1FE8U, false);
+    put_word(slot_of(BANK0, 1U) + 20U, FEE_DECIDED_NO);
+    add_data_entry(BANK0, 2U, ID_C, 2U, d, 8U, 0x1FF0U);
     start_fee(&f, FEE_READ_WRITE, true);
+    TEST_ASSERT_EQUAL_INT32(0, f.active_bank);
     begin();
     save_ok(&f, ID_A, 1U, v, 5U);
     for (i = 0U; i < g_spy.log_n; i++) {
@@ -1428,9 +1432,17 @@ void test_a_second_try_without_permission_to_erase_ends_with_erase_needed(void)
             g_spy.fail_write_at = 0U;
             g_spy.bad_read_at = 0U;
             wflash_fake_power_cycle();
-            start_fee(&f, FEE_READ_WRITE, false);                     /* also after a reset */
-            expect_value(&f, ID_A, 1U, old, 5U);
+            /* also after a reset: the entry with the no is not complete, so the start wants a clean bank (ARC-NVM-071), and that
+             * needs an erase: without the permission it waits in STARTING, and fee_erase_due says so */
+            new_fee(&f, FEE_READ_WRITE, false);
+            TEST_ASSERT_FALSE(run_start_max(&f, 6000U));
+            TEST_ASSERT_EQUAL_INT(FEE_STARTING, fee_state(&f));
+            TEST_ASSERT_TRUE(fee_erase_due(&f));
+            TEST_ASSERT_EQUAL_UINT(0U, g_spy.erase_calls);
             fee_allow_erase(&f, true);
+            run_start(&f);
+            TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
+            expect_value(&f, ID_A, 1U, old, 5U);
             save_ok(&f, ID_A, 2U, nw, 5U);                            /* a later save, with the permission */
             expect_value(&f, ID_A, 2U, nw, 5U);
             assert_hygiene();
@@ -1547,6 +1559,15 @@ static void image_068(void)
     add_data_entry(BANK0, 0U, ID_A, 3U, d, 5U, 0x1FF8U);
 }
 
+/* A cut save as the last entry: the start of the writing mode switches to a clean bank (ARC-NVM-071). */
+static void image_cut_entry(void)
+{
+    const uint8_t d[5] = { 9U, 8U, 7U, 6U, 5U };
+    bank_with(BANK0, 1U, BSIZE, FEE_READY, FEE_ACTIVE, FEE_DECIDED_YES);
+    add_data_entry(BANK0, 0U, ID_A, 3U, d, 5U, 0x1FF8U);
+    add_head(BANK0, 1U, ID_B, 1U, d, 5U, 0x1FF0U, true);
+}
+
 /* What is true after the reset that follows a failed start. */
 static void post_values(fee_t *f, fee_mode_t mode)
 {
@@ -1577,11 +1598,23 @@ typedef struct {
     void (*post)(fee_t *f, fee_mode_t mode);
 } scenario_t;
 
-static const scenario_t g_scen[4] = {
+static void post_cut_entry(fee_t *f, fee_mode_t mode)
+{
+    const uint8_t d[5] = { 9U, 8U, 7U, 6U, 5U };
+    (void)mode;
+    TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(f));
+    expect_value(f, ID_A, 3U, d, 5U);
+    expect_result(f, ID_B, FEE_NO_DATA);
+}
+
+#define SCENARIOS 5U
+
+static const scenario_t g_scen[SCENARIOS] = {
     { image_values, post_values },
     { image_none, post_no_data },
     { image_dirty, post_no_data },
     { image_068, post_068 },
+    { image_cut_entry, post_cut_entry },
 };
 
 /* @test ARC-NVM-022 : a blank check that fails during the start: BROKEN, nothing erased or programmed after it, and after a reset all is read as before */
@@ -1589,7 +1622,7 @@ void test_a_failed_blank_check_in_a_start_is_broken_in_both_modes(void)
 {
     unsigned s;
     unsigned m;
-    for (s = 0U; s < 4U; s++) {
+    for (s = 0U; s < SCENARIOS; s++) {
         for (m = 0U; m < 2U; m++) {
             fee_mode_t mode = (m == 0U) ? FEE_READ_ONLY : FEE_READ_WRITE;
             fee_t f;
