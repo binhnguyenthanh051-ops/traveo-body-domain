@@ -61,6 +61,11 @@ about, but loses a value that is still there.
 switch takes longer and needs more RAM. We accept both, and limit the RAM with an index of 64 IDs. *Copying
 without an index, by searching the old bank for each ID:* no limit, but every read would have to search too.
 
+**Added 2027-01-01, a start also erases in advance (F-041, ARC-NVM-056):** before, only a switch in the same power cycle did.
+**Why:** if erases are allowed only at start-up, the other bank was never prepared, and every save ended with `FEE_ERASE_NEEDED` once the
+first bank was full.
+**Rejected:** *leave it to the application to allow erases after each switch:* it may not have a harmless moment before the power goes off.
+
 ### D6. Jobs in small steps, a read-only mode, and erases on permission
 *ARC-NVM-010 to 016, 020, 022, 109.*
 
