@@ -754,6 +754,27 @@ static unsigned sweep_steps_to_end_of_erase(unsigned cfg, unsigned k)
     return g_spy.erase_steps_end - before;
 }
 
+/* ID_A, the ID of the interrupted save, reads as the old value (version k - 1) or the new one (k), whole. The new one is required if
+ * the save was reported as saved. Returns the version. The value of an interrupted save may change once more between the two, when
+ * both cuts hit the last two words of its entry and both are unstable: the accepted limit of ADR-0028 D10. It is never a mix. */
+static uint8_t sweep_expect_a(fee_t *f, unsigned k, bool saved)
+{
+    uint8_t d[SWEEP_LEN];
+    uint8_t buf[2048];
+    fee_info_t info;
+    memset(buf, 0xEE, sizeof buf);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_OK, do_read(f, ID_A, buf, (uint16_t)sizeof buf), g_ctx);
+    info = fee_info(f);
+    TEST_ASSERT_TRUE_MESSAGE((info.version == (uint8_t)(k - 1U)) || (info.version == (uint8_t)k), g_ctx);
+    if (saved) {
+        TEST_ASSERT_EQUAL_UINT8_MESSAGE((uint8_t)k, info.version, g_ctx);      /* a value that was reported as saved is never lost */
+    }
+    TEST_ASSERT_EQUAL_UINT16_MESSAGE(SWEEP_LEN, info.length, g_ctx);
+    value_of(ID_A, info.version, SWEEP_LEN, d);
+    TEST_ASSERT_EQUAL_MEMORY_MESSAGE(d, buf, SWEEP_LEN, g_ctx);
+    return info.version;
+}
+
 /* The save that switches is cut at step n; the start after it is cut at step m (0 to 3: the marks it may program);
  * then a start, a save of ID_D (which fits in the bank) with FEE_OK, and five later starts. All of them give ID_D, ID_B and ID_C
  * as saved, and ID_A as the old value or the new one, whole, the same at every start. true if the first cut did not reach the save. */
@@ -761,12 +782,9 @@ static bool two_cut_case(unsigned cfg, unsigned k, unsigned n, unsigned m)
 {
     fee_t f;
     uint8_t d[SWEEP_LEN];
-    uint8_t buf[2048];
     fee_result_t r;
-    fee_info_t info;
     unsigned before;
     unsigned i;
-    uint8_t ver;
     bool whole;
     sweep_chip(&f, cfg, k);
     (void)snprintf(g_ctx, sizeof g_ctx, "two cuts: cfg=%u cut n=%u, second cut m=%u", cfg, n, m);
@@ -782,17 +800,7 @@ static bool two_cut_case(unsigned cfg, unsigned k, unsigned n, unsigned m)
     wflash_fake_power_cycle();
     start_fee(&f, FEE_READ_WRITE, true);
     TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_IDLE, fee_state(&f), g_ctx);
-    memset(buf, 0xEE, sizeof buf);
-    TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_OK, do_read(&f, ID_A, buf, (uint16_t)sizeof buf), g_ctx);
-    info = fee_info(&f);
-    ver = info.version;
-    TEST_ASSERT_TRUE_MESSAGE((ver == (uint8_t)(k - 1U)) || (ver == (uint8_t)k), g_ctx);
-    TEST_ASSERT_EQUAL_UINT16_MESSAGE(SWEEP_LEN, info.length, g_ctx);
-    value_of(ID_A, ver, SWEEP_LEN, d);
-    TEST_ASSERT_EQUAL_MEMORY_MESSAGE(d, buf, SWEEP_LEN, g_ctx);
-    if (r == FEE_OK) {
-        TEST_ASSERT_EQUAL_UINT8_MESSAGE((uint8_t)k, ver, g_ctx);      /* the new one, whenever FEE_OK was reported */
-    }
+    (void)sweep_expect_a(&f, k, r == FEE_OK);                         /* the new one, whenever FEE_OK was reported */
     expect_saved(&f, ID_B, 7U, 3U);
     expect_saved(&f, ID_C, 3U, 5U);
     TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_OK, do_save(&f, ID_D, 4U,
@@ -802,7 +810,7 @@ static bool two_cut_case(unsigned cfg, unsigned k, unsigned n, unsigned m)
         start_fee(&f, FEE_READ_WRITE, true);
         TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_IDLE, fee_state(&f), g_ctx);
         expect_value(&f, ID_D, 4U, (const uint8_t *)"abcde", 5U);
-        expect_saved(&f, ID_A, ver, SWEEP_LEN);
+        (void)sweep_expect_a(&f, k, r == FEE_OK);
         expect_saved(&f, ID_B, 7U, 3U);
         expect_saved(&f, ID_C, 3U, 5U);
     }
