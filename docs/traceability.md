@@ -10,10 +10,10 @@
 | Area | Source | REQs | Fully traced | With gaps |
 |---|---|---|---|---|
 | REQ-LOG | `docs/requirements/logging.md` | 16 | 8 | 8 |
-| REQ-NVM | `docs/requirements/nvm.md` | 19 | 6 | 13 |
+| REQ-NVM | `docs/requirements/nvm.md` | 19 | 7 | 12 |
 | REQ-SECOC | `docs/requirements/secoc.md` | 13 | 13 | 0 |
 
-**85 gap(s)** in total — see [Gaps](#gaps).
+**79 gap(s)** in total — see [Gaps](#gaps).
 
 ## REQ-LOG
 
@@ -50,7 +50,7 @@
 | REQ-NVM-008 | Nothing usable: the default value, if configured, and the result says so | ARC-NVM-101, ARC-NVM-102 | ADR-0028 D12; ADR-0024 D3 | — | — | deferred — slice 2 | n/a — slice 2 | ❌ no-impl, no-test |
 | REQ-NVM-009 | Reads and saves are jobs, one at a time per area | ARC-NVM-010, ARC-NVM-011 | ADR-0028 D6 | — | — | deferred — integration into both nodes, after slice 1 is scored | n/a — host-only in slice 1; at the integration `NVM_JOB` in the first job after the reset (ADR-0028 D7) | ✅ |
 | REQ-NVM-010 | Each node's layout is one TOML file; a tool checks it and generates the C config | ARC-NVM-103, ARC-NVM-104, ARC-NVM-108 | ADR-0028 D9; ADR-0004 | — | — | n/a — a host tool, not target behaviour | structural — the generator refuses a bad layout, and its `--check` runs in CI | ❌ no-impl, no-test |
-| REQ-NVM-011 | A failed save is reported, and the last saved value stays the answer | ARC-NVM-043, ARC-NVM-055, ARC-NVM-057, ARC-NVM-067 | ADR-0028 D4 | — | — | deferred — integration into both nodes, after slice 1 is scored | n/a — host-only in slice 1; at the integration `NVM_JOB` with the result *failed* (ADR-0028 D7) | ❌ no-impl, no-test |
+| REQ-NVM-011 | A failed save is reported, and the last saved value stays the answer | ARC-NVM-043, ARC-NVM-055, ARC-NVM-057, ARC-NVM-067 | ADR-0028 D4 | — | — | deferred — integration into both nodes, after slice 1 is scored | n/a — host-only in slice 1; at the integration `NVM_JOB` with the result *failed* (ADR-0028 D7) | ✅ |
 | REQ-NVM-012 | A bank switch loses no block, also one this software does not know | ARC-NVM-108, ARC-NVM-050, ARC-NVM-051, ARC-NVM-052, ARC-NVM-053 | ADR-0028 D5 | — | — | deferred — integration into both nodes, after slice 1 is scored | n/a — host-only in slice 1; at the integration `NVM_JOB` in the first job after the reset (ADR-0028 D7) | ❌ no-impl, no-test |
 | REQ-NVM-013 | After a power loss, every start gives the same answer | ARC-NVM-060, ARC-NVM-068, ARC-NVM-061, ARC-NVM-066, ARC-NVM-067, ARC-NVM-063, ARC-NVM-070, ARC-NVM-071, ARC-NVM-073 | ADR-0028 D10 | — | — | deferred — integration into both nodes, after slice 1 is scored | n/a — host-only in slice 1; at the integration `NVM_JOB` in the first job after the reset (ADR-0028 D7) | ✅ |
 | REQ-NVM-014 | The flash format is frozen with the first release | ARC-NVM-030, ARC-NVM-031, ARC-NVM-032, ARC-NVM-033, ARC-NVM-036, ARC-NVM-062, ARC-NVM-110, ARC-NVM-111, ARC-NVM-112 | ADR-0028 D2, D11 | — | — | deferred — integration into both nodes, after slice 1 is scored | structural — a test compares the bytes with a fixed image | ❌ no-impl, no-test |
@@ -90,10 +90,10 @@ The binding statements of `docs/architecture/nvm.md`.
 | ARC-NVM-010 | Fee runs one job at a time: a read, a save, an invalidation or a clear. A request during a job, or before the start has finished, is refused and changes nothing. | REQ-NVM-009 | `shared/eeprom_emu/src/fee.c` ×3 | `shared/eeprom_emu/tests/test_fee_read.c` ×5<br>`shared/eeprom_emu/tests/test_fee_write.c` | ✅ |
 | ARC-NVM-011 | One call of `fee_main` makes at most one erase or program call, or at most 8 reads and blank checks of up to 32 bytes each. | REQ-NVM-009 | `shared/eeprom_emu/src/fee.c` ×3 | `shared/eeprom_emu/tests/test_fee_start.c` ×2<br>`shared/eeprom_emu/tests/test_fee_switch.c`<br>`shared/eeprom_emu/tests/test_fee_write.c` | ✅ |
 | ARC-NVM-012 | Every job ends with one of the results in Table 4. | REQ-NVM-004 | `shared/eeprom_emu/src/fee.c` | `shared/eeprom_emu/tests/test_fee_read.c` ×5 | ✅ |
-| ARC-NVM-013 | `FEE_READ_ONLY` never erases or programs, whatever it finds. | REQ-NVM-016 | `shared/eeprom_emu/src/fee.c` ×2 | `shared/eeprom_emu/tests/test_fee_read.c`<br>`shared/eeprom_emu/tests/test_fee_start.c` ×3 | ✅ |
-| ARC-NVM-014 | Fee starts an erase only while `fee_allow_erase` is on. A save that needs one while it is off ends with `FEE_ERASE_NEEDED`, and the last saved value stays the answer. So no job ever waits for the permission, and reads are never blocked by it. | REQ-NVM-017 | `shared/eeprom_emu/src/fee.c` ×3 | `shared/eeprom_emu/tests/test_fee_switch.c` ×5<br>`shared/eeprom_emu/tests/test_fee_write.c` ×3 | ✅ |
+| ARC-NVM-013 | `FEE_READ_ONLY` never erases or programs, whatever it finds. | REQ-NVM-016 | `shared/eeprom_emu/src/fee.c` ×2 | `shared/eeprom_emu/tests/test_fee_read.c`<br>`shared/eeprom_emu/tests/test_fee_start.c` ×3<br>`shared/eeprom_emu/tests/test_fee_switch.c` | ✅ |
+| ARC-NVM-014 | Fee starts an erase only while `fee_allow_erase` is on. A save that needs one while it is off ends with `FEE_ERASE_NEEDED`, and the last saved value stays the answer. So no job ever waits for the permission, and reads are never blocked by it. | REQ-NVM-017 | `shared/eeprom_emu/src/fee.c` ×4 | `shared/eeprom_emu/tests/test_fee_switch.c` ×6<br>`shared/eeprom_emu/tests/test_fee_write.c` ×3 | ✅ |
 | ARC-NVM-015 | Version and length (1 to 2048 bytes) are stored with every value, and `fee_info` reports them after a read. | REQ-NVM-004 | `shared/eeprom_emu/src/fee.c` ×2 | `shared/eeprom_emu/tests/test_fee_read.c` ×2 | ✅ |
-| ARC-NVM-016 | `fee_erase_due` is true as long as the bank that is not active is not ready for a switch. | REQ-NVM-017 | `shared/eeprom_emu/src/fee.c` ×4 | `shared/eeprom_emu/tests/test_fee_switch.c` ×4<br>`shared/eeprom_emu/tests/test_fee_write.c` ×2 | ✅ |
+| ARC-NVM-016 | `fee_erase_due` is true as long as the bank that is not active is not ready for a switch. | REQ-NVM-017 | `shared/eeprom_emu/src/fee.c` ×4 | `shared/eeprom_emu/tests/test_fee_switch.c` ×5<br>`shared/eeprom_emu/tests/test_fee_write.c` ×2 | ✅ |
 | ARC-NVM-020 | Fee reads the flash only with `read_checked`, and only where `blank_check` found it not blank. It never uses the plain `read`. | REQ-NVM-006 | `shared/eeprom_emu/src/fee.c` ×3 | `shared/eeprom_emu/tests/test_fee_read.c`<br>`shared/eeprom_emu/tests/test_fee_start.c` ×2 | ✅ |
 | ARC-NVM-021 | Words 0 to 3 of an entry also count as damaged when the kind is unknown, the length or place is not allowed for the kind, or the data does not lie between the entry and the end of the bank, on a word boundary and below the data of all good entries before it. So Fee never reads outside the bank, whatever is in the flash. An entry with *no* in `DECIDED` sets no such limit: its data neither damages a later entry nor ends the search. | REQ-NVM-003, REQ-NVM-004, REQ-NVM-006, REQ-NVM-007 | `shared/eeprom_emu/src/fee.c` ×4 | `shared/eeprom_emu/tests/test_fee_decide.c` ×6<br>`shared/eeprom_emu/tests/test_fee_read.c` ×9 | ✅ |
 | ARC-NVM-022 | A `blank_check` that returns an error says nothing about the flash: Fee never takes it for *blank* and never skips the place. A read then ends with `FEE_FAILED`, a save has a failed step, and a start ends in `BROKEN` and erases or programs nothing more. An error of `read_checked` counts as a damaged word. | REQ-NVM-002, REQ-NVM-004 | `shared/eeprom_emu/src/fee.c` ×7 | `shared/eeprom_emu/tests/test_fee_switch.c`<br>`shared/eeprom_emu/tests/test_fee_write.c` ×3 | ✅ |
@@ -114,10 +114,10 @@ The binding statements of `docs/architecture/nvm.md`.
 | ARC-NVM-051 | A lost value is copied as an entry of kind *lost*. An invalidated ID is not copied. | REQ-NVM-004, REQ-NVM-012 | `shared/eeprom_emu/src/fee.c` ×2 | `shared/eeprom_emu/tests/test_fee_switch.c` ×3 | ✅ |
 | ARC-NVM-052 | `ACTIVE` is programmed only after every copied entry was read back. Until then, the old bank is neither erased nor programmed. | REQ-NVM-003, REQ-NVM-012 | `shared/eeprom_emu/src/fee.c` ×2 | `shared/eeprom_emu/tests/test_fee_switch.c` ×4 | ✅ |
 | ARC-NVM-053 | The index holds 64 IDs. A read of an ID that is not in it searches the entries of the bank instead. If a bank has data of more IDs (an invalidated ID is not counted), Fee starts no switch, and a save that needs one ends with `FEE_FAILED`. The same holds for a save whose entry and data would not fit even in an empty bank next to the copy of all live values: a switch could not help, and would only use up two erases. | REQ-NVM-012 | `shared/eeprom_emu/src/fee.c` ×6 | `shared/eeprom_emu/tests/test_fee_decide.c`<br>`shared/eeprom_emu/tests/test_fee_read.c` ×2<br>`shared/eeprom_emu/tests/test_fee_switch.c` ×3 | ✅ |
-| ARC-NVM-054 | A bank is used as the target without an erase only if `READY` is good and every other word is blank. | REQ-NVM-003 | `shared/eeprom_emu/src/fee.c` ×2 | `shared/eeprom_emu/tests/test_fee_decide.c`<br>`shared/eeprom_emu/tests/test_fee_switch.c` ×3 | ✅ |
+| ARC-NVM-054 | A bank is used as the target without an erase only if `READY` is good and every other word is blank. | REQ-NVM-003 | `shared/eeprom_emu/src/fee.c` ×2 | `shared/eeprom_emu/tests/test_fee_decide.c`<br>`shared/eeprom_emu/tests/test_fee_switch.c` ×5 | ✅ |
 | ARC-NVM-055 | If a step fails in the target bank, Fee erases it and tries once more. If that fails too, the save ends with `FEE_FAILED` and the old bank stays active. | REQ-NVM-011 | `shared/eeprom_emu/src/fee.c` | `shared/eeprom_emu/tests/test_fee_switch.c` ×6<br>`shared/eeprom_emu/tests/test_fee_write.c` ×2 | ✅ |
-| ARC-NVM-056 | After a switch, Fee erases the old bank in advance, as soon as erases are allowed, then programs `READY`. This is not a job: a request is accepted between two sectors and done first. | REQ-NVM-017 | — | — | ❌ no-impl, no-test |
-| ARC-NVM-057 | If that erase fails, Fee goes on saving in the active bank. It tries the erase again when the next switch needs the bank. | REQ-NVM-011 | — | — | ❌ no-impl, no-test |
+| ARC-NVM-056 | After a switch, Fee erases the old bank in advance, as soon as erases are allowed, then programs `READY`. This is not a job: a request is accepted between two sectors and done first. | REQ-NVM-017 | `shared/eeprom_emu/src/fee.c` ×2 | `shared/eeprom_emu/tests/test_fee_switch.c` ×7 | ✅ |
+| ARC-NVM-057 | If that erase fails, Fee goes on saving in the active bank. It tries the erase again when the next switch needs the bank. | REQ-NVM-011 | `shared/eeprom_emu/src/fee.c` | `shared/eeprom_emu/tests/test_fee_switch.c` ×4 | ✅ |
 | ARC-NVM-060 | A bank is active when its header is valid, its decision is not *no*, and `ACTIVE` or a *yes* in `DECIDED` or `SETTLED` is good. The decision is what `SETTLED` says. If that is neither *yes* nor *no*, it is what `DECIDED` says. | REQ-NVM-013 | `shared/eeprom_emu/src/fee.c` ×4 | `shared/eeprom_emu/tests/test_fee_decide.c` ×7<br>`shared/eeprom_emu/tests/test_fee_start.c` ×14<br>`shared/eeprom_emu/tests/test_fee_switch.c` | ✅ |
 | ARC-NVM-061 | Without an active bank, Fee looks at every entry place of both banks. If one of them has good words 0 to 3 or a good `VALID`, there may be data: the state is `BROKEN` and nothing is erased. Otherwise there is none, whatever the headers and marks hold. | REQ-NVM-004, REQ-NVM-013 | `shared/eeprom_emu/src/fee.c` ×2 | `shared/eeprom_emu/tests/test_fee_start.c` ×8<br>`shared/eeprom_emu/tests/test_fee_write.c` ×3 | ✅ |
 | ARC-NVM-062 | If the header of either bank has a good CRC but another format, the state is `BROKEN`. In this state every request except `fee_clear` is refused, and nothing else erases or programs. This is checked before ARC-NVM-060, 061, 066 and 068: Fee can't judge the entries of a format it doesn't know. | REQ-NVM-014 | `shared/eeprom_emu/src/fee.c` ×2 | `shared/eeprom_emu/tests/test_fee_start.c` ×6<br>`shared/eeprom_emu/tests/test_fee_write.c` | ✅ |
@@ -152,10 +152,6 @@ The binding statements of `docs/architecture/nvm.md`.
 - **ARC-NVM-036** · `no-test` · no test tag (and no design-only tag)
 - **ARC-NVM-037** · `no-impl` · no impl tag (and no design-only tag)
 - **ARC-NVM-037** · `no-test` · no test tag (and no design-only tag)
-- **ARC-NVM-056** · `no-impl` · no impl tag (and no design-only tag)
-- **ARC-NVM-056** · `no-test` · no test tag (and no design-only tag)
-- **ARC-NVM-057** · `no-impl` · no impl tag (and no design-only tag)
-- **ARC-NVM-057** · `no-test` · no test tag (and no design-only tag)
 - **ARC-NVM-064** · `no-impl` · no impl tag (and no design-only tag)
 - **ARC-NVM-064** · `no-test` · no test tag (and no design-only tag)
 - **ARC-NVM-065** · `no-impl` · no impl tag (and no design-only tag)
@@ -219,8 +215,6 @@ The binding statements of `docs/architecture/nvm.md`.
 - **REQ-NVM-008** · `no-test` · no test tag (and no design-only tag)
 - **REQ-NVM-010** · `no-impl` · no impl tag (and no design-only tag)
 - **REQ-NVM-010** · `no-test` · no test tag (and no design-only tag)
-- **REQ-NVM-011** · `no-impl` · no impl tag (and no design-only tag)
-- **REQ-NVM-011** · `no-test` · no test tag (and no design-only tag)
 - **REQ-NVM-012** · `no-impl` · no impl tag (and no design-only tag)
 - **REQ-NVM-012** · `no-test` · no test tag (and no design-only tag)
 - **REQ-NVM-014** · `no-impl` · no impl tag (and no design-only tag)
