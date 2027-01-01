@@ -43,6 +43,7 @@ typedef struct {
     uint32_t addr;
     uint32_t len;
     uint32_t word0;         /* of a write: its first word */
+    unsigned steps;         /* erase/program steps of the fake before this call */
 } call_t;
 
 #define LOG_MAX 6000U
@@ -74,6 +75,7 @@ static void log_call(char op, uint32_t addr, size_t len, uint32_t word0)
         g_log[g_spy.log_n].addr = addr;
         g_log[g_spy.log_n].len = (uint32_t)len;
         g_log[g_spy.log_n].word0 = word0;
+        g_log[g_spy.log_n].steps = wflash_fake_steps();
         g_spy.log_n++;
     } else {
         g_spy.log_over++;
@@ -853,7 +855,8 @@ void test_read_only_does_not_decide_the_last_entry(void)
     }
 }
 
-/* @test ARC-NVM-070 : only the last entry is decided: an earlier one with a blank DECIDED stays as it is */
+/* @test ARC-NVM-070 : only the last entry is decided: an earlier one with a blank DECIDED is not programmed by the start */
+/* @test ARC-NVM-071 : it is not settled, though: the writing mode copies everything into a clean bank, the read-only mode changes nothing */
 void test_an_earlier_entry_with_a_blank_decided_is_left_alone(void)
 {
     unsigned m;
@@ -867,7 +870,13 @@ void test_an_earlier_entry_with_a_blank_decided_is_left_alone(void)
         begin();
         start_fee(&f, (m == 0U) ? FEE_READ_ONLY : FEE_READ_WRITE, true);
         TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
-        TEST_ASSERT_EQUAL_UINT(0U, mutations_n());
+        if (m == 0U) {
+            TEST_ASSERT_EQUAL_UINT(0U, mutations_n());
+        } else {
+            TEST_ASSERT_TRUE(mutations_n() > 0U);
+            TEST_ASSERT_EQUAL_INT32(1, f.active_bank);                /* the copy in the clean bank */
+            TEST_ASSERT_EQUAL_HEX32(FEE_BLANK, peek(slot_of(BANK0, 0U) + 20U));   /* and the old bank is not touched */
+        }
         expect_value(&f, ID_B, 1U, D0, 8U);
         expect_value(&f, ID_A, 2U, D1, 8U);
         assert_hygiene();
@@ -1062,7 +1071,7 @@ static void image_with_no_entry(uint16_t place0, bool with_no, uint16_t place1)
 }
 
 /* @test ARC-NVM-021 : a later entry whose data overlaps the data of an entry with no is read, in both modes */
-/* @test ARC-NVM-021 : without the no it counts as damaged, as before */
+/* @test ARC-NVM-021 : without the no it counts as damaged, as before (read-only: the writing mode copies, since that DECIDED is blank: ARC-NVM-071) */
 void test_the_data_of_an_entry_with_no_does_not_damage_a_later_entry(void)
 {
     unsigned m;
@@ -1070,6 +1079,9 @@ void test_the_data_of_an_entry_with_no_does_not_damage_a_later_entry(void)
     for (m = 0U; m < 2U; m++) {
         for (with_no = 0U; with_no < 2U; with_no++) {
             fee_t f;
+            if ((with_no == 0U) && (m == 1U)) {
+                continue;               /* a blank DECIDED before the last entry: the writing mode switches (ARC-NVM-071) */
+            }
             wflash_fake_reset();
             image_with_no_entry(0x1FF8U, with_no == 1U, 0x1FF4U);      /* 0x1FF4 .. 0x1FFC overlaps 0x1FF8 .. 0x2000 */
             begin();
@@ -1772,6 +1784,90 @@ void test_a_no_in_settled_settles_an_unreadable_decided_of_the_other_bank(void)
     }
 }
 
+/* ================ a blank DECIDED before the last entry is not settled (ARC-NVM-071, F-043) ================ */
+
+#define DIRECT_SEEDS   1000U
+#define DIRECT_STARTS  30U
+
+/* The step of the fake at which the save of ID_A (the third entry) programs its VALID: a dry run of the same chip. */
+static unsigned valid_step_of_the_save(unsigned cfg, uint16_t len)
+{
+    fee_t f;
+    unsigned before;
+    unsigned i;
+    unsigned n = 0U;
+    bool found = false;
+    fill(g_old, 5U, 11U);
+    fill(g_oldb, 3U, 31U);
+    fill(g_new, len, 99U);
+    configure_fake(cfg);
+    begin();
+    start_fee(&f, FEE_READ_WRITE, true);
+    save_ok(&f, ID_A, 1U, g_old, 5U);
+    save_ok(&f, ID_B, 7U, g_oldb, 3U);
+    begin();
+    before = wflash_fake_steps();
+    save_ok(&f, ID_A, 2U, g_new, len);
+    for (i = 0U; (i < g_spy.log_n) && (!found); i++) {
+        if ((g_log[i].op == 'W') && (g_log[i].addr == (slot_of(BANK0, CUT_ENTRY) + 16U))) {
+            n = g_log[i].steps - before;
+            found = true;
+        }
+    }
+    TEST_ASSERT_TRUE(found);
+    return n;
+}
+
+/* @test ARC-NVM-071 : a cut in VALID, a cut in the DECIDED that the next start programs, saves of another ID, then 30 starts:
+ * the interrupted value changes at most once, and nothing that was saved is lost (F-043) */
+void test_a_cut_valid_and_a_cut_decided_then_saves_of_another_id_change_the_value_at_most_once(void)
+{
+    unsigned seed;
+    for (seed = 1U; seed <= DIRECT_SEEDS; seed++) {
+        unsigned cfg = seed + 3U;                                    /* configure_fake: the unstable mode with this seed */
+        uint16_t len = g_lens[seed % 3U];
+        unsigned n = valid_step_of_the_save(cfg, len);
+        fee_t f;
+        fee_result_t r;
+        unsigned first;
+        unsigned last;
+        unsigned flips = 0U;
+        unsigned i;
+        uint8_t b8[3];
+        uint8_t b9[3];
+        (void)snprintf(g_ctx, sizeof g_ctx, "seed=%u cut in VALID at step %u len=%u", seed, n, (unsigned)len);
+        fill(b8, 3U, 41U);
+        fill(b9, 3U, 51U);
+        (void)setup_cut(cfg, n, len, &r);                            /* the first cut: in VALID */
+        begin();
+        new_fee(&f, FEE_READ_WRITE, true);
+        wflash_fake_fail_after(0);                                   /* the second cut: the first program of the start, the DECIDED */
+        (void)run_start_max(&f, 20000U);
+        wflash_fake_power_cycle();
+        start_fee(&f, FEE_READ_WRITE, true);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_IDLE, fee_state(&f), g_ctx);
+        first = a_version(&f, len);                                  /* the first read takes one of the two */
+        last  = first;
+        save_ok(&f, ID_B, 8U, b8, 3U);
+        save_ok(&f, ID_B, 9U, b9, 3U);
+        assert_hygiene();
+        begin();
+        for (i = 0U; i < DIRECT_STARTS; i++) {
+            unsigned v;
+            wflash_fake_power_cycle();
+            start_fee(&f, FEE_READ_WRITE, true);
+            TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_IDLE, fee_state(&f), g_ctx);
+            v = a_version(&f, len);
+            if (v != last) { flips++; last = v; }
+            expect_value(&f, ID_B, 9U, b9, 3U);                      /* nothing saved is lost */
+            assert_hygiene();
+            begin();                                                 /* the call log is short */
+        }
+        TEST_ASSERT_TRUE_MESSAGE(flips <= 1U, g_ctx);
+        assert_hygiene();
+    }
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -1811,5 +1907,6 @@ int main(void)
     RUN_TEST(test_the_bank_is_chosen_by_decided_and_settled_in_every_mix);
     RUN_TEST(test_the_other_bank_gets_a_no_in_settled_exactly_where_arc_nvm_073_says);
     RUN_TEST(test_a_no_in_settled_settles_an_unreadable_decided_of_the_other_bank);
+    RUN_TEST(test_a_cut_valid_and_a_cut_decided_then_saves_of_another_id_change_the_value_at_most_once);
     return UNITY_END();
 }
