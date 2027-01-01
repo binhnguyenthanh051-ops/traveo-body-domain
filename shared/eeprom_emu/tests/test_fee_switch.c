@@ -2392,7 +2392,7 @@ static unsigned run_advance(fee_t *f)
 
 /* @test ARC-NVM-056 : after a switch, with erases allowed and no job, fee_main erases the old bank, one sector per call, the one with the header last */
 /* @test ARC-NVM-056 : then it programs READY, and the state is BUSY_INTERNAL meanwhile */
-/* @test ARC-NVM-016 : fee_erase_due is true from the switch until READY was programmed, and false after it */
+/* @test ARC-NVM-016 : fee_erase_due is true from the switch until READY was programmed and read back good, and false after it */
 void test_after_a_switch_the_old_bank_is_erased_one_sector_per_call_then_ready(void)
 {
     fee_t f;
