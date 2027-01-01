@@ -14,8 +14,9 @@
  * Where the last entry is not complete, or a decision is not settled (ARC-NVM-071), the start of the writing mode
  * copies everything into a clean bank before it accepts a request: the same switch as in a save, run in the state
  * FEE_STARTING. Word 11 of a bank header, SETTLED, repeats the decision of the bank (ARC-NVM-073).
- * After a switch, fee_main erases the old bank in advance, one sector a call, while erases are allowed and no
- * job runs, then programs READY (ARC-NVM-056); the state is FEE_BUSY_INTERNAL meanwhile, and a request in that
+ * After a switch, and after a start in writing mode that finds the other bank not ready, fee_main erases that
+ * bank in advance, one sector a call, while erases are allowed and no
+ * job runs, then programs READY and reads it back (ARC-NVM-056); fee_erase_due is true until the read back; the state is FEE_BUSY_INTERNAL meanwhile, and a request in that
  * state is accepted and done before the next step. If a step fails, the next switch erases the bank (ARC-NVM-057).
  * Not yet built: fee_clear is refused. Fee reaches the flash only
  * through hal_flash_if_t (ARC-NVM-002) and includes no vendor header.

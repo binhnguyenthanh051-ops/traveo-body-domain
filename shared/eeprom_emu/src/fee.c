@@ -494,6 +494,11 @@ static void other_ready_step(fee_t *f)
             f->sw_pending = false;
             start_switch_begin(f);              /* ARC-NVM-071: the target is ready, or is erased first */
         } else {
+            /* @impl ARC-NVM-056 : a start in writing mode that finds the other bank not ready erases it in advance, as after a switch
+             * (the first format too). A start whose copy to a clean bank was given up does not come here, and does not try again. */
+            f->adv_pending = !f->other_ready;
+            f->adv_step    = FEE_ADV_SECTOR;
+            f->adv_index   = 0U;
             start_done(f, FEE_IDLE);
         }
     } else {
@@ -2428,14 +2433,15 @@ static void advance_verify(fee_t *f)
 
     if (flash_blank(f, addr, MARK_BYTES) == 0) {
         uint8_t r[MARK_BYTES];
-        good =(f->flash->read_checked(addr, r, (size_t)MARK_BYTES) == 0) && (le32(r) == FEE_READY);
+        good = (f->flash->read_checked(addr, r, (size_t)MARK_BYTES) == 0) && (le32(r) == FEE_READY);
     }
     advance_end(f, good);
 }
 
-/* @impl ARC-NVM-056 : after a switch, the old bank is erased as soon as erases are allowed, one sector a call (the one with the header
- * last), then READY is programmed and read back. It is not a job: the state is BUSY_INTERNAL, a request is accepted between two steps
- * and done first, and every step is one flash call.
+/* @impl ARC-NVM-056 : after a switch, or a start that finds the other bank not ready, that bank is erased as soon as erases are allowed,
+ * one sector a call (the one with the header last), then READY is programmed and read back. It is not a job: the state is BUSY_INTERNAL,
+ * a request is accepted between two steps and done first. A step is one erase or program call, or the read back: a blank check and a read
+ * in one call (ARC-NVM-011 allows up to 8). fee_erase_due stays true until READY was read back good.
  * @impl ARC-NVM-057 : a step that fails ends the erase in advance: Fee goes on saving in the active bank, and the next switch that needs the
  * bank erases it (switch_init sees no READY).
  * @impl ARC-NVM-014 : a step starts only while fee_allow_erase is on; without it the state is IDLE, and the erase waits */

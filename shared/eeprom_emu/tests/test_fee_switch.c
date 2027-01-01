@@ -2819,7 +2819,8 @@ static bool start_cut_case(unsigned cfg, unsigned n)
     run_advance(&f);                                                  /* the start left the rest of the work */
     TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_IDLE, fee_state(&f), g_ctx);
     TEST_ASSERT_FALSE_MESSAGE(fee_erase_due(&f), g_ctx);
-    TEST_ASSERT_TRUE_MESSAGE(flash_bank_is_ready(BANK1), g_ctx);
+    /* the bank that is not active: a cut that leaves a header word unsettled makes the start copy into a clean bank 1 (ARC-NVM-071) */
+    TEST_ASSERT_TRUE_MESSAGE(flash_bank_is_ready((f.active_bank == 0) ? BANK1 : BANK0), g_ctx);
     expect_value(&f, ID_A, 1U, D8, 8U);
     assert_hygiene();
     return whole;
