@@ -911,8 +911,7 @@ void test_another_format_is_broken_and_nothing_is_erased_or_programmed(void)
         TEST_ASSERT_EQUAL_UINT(0U, g_spy.write_calls + g_spy.erase_calls);
         TEST_ASSERT_FALSE(fee_erase_due(&f));
         TEST_ASSERT_FALSE(fee_write(&f, ID_A, 1U, (const uint8_t *)"abcd", 4U));
-        TEST_ASSERT_FALSE(fee_invalidate(&f, ID_A));
-        TEST_ASSERT_FALSE(fee_clear(&f));
+        TEST_ASSERT_FALSE(fee_invalidate(&f, ID_A));                  /* fee_clear is the way out: test_fee_clear.c */
         fee_main(&f);
         TEST_ASSERT_EQUAL_UINT(0U, g_spy.write_calls + g_spy.erase_calls);
         assert_hygiene();
