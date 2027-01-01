@@ -290,6 +290,8 @@ typedef struct
     bool                  last_limits;      /* the last entry lowered walk_low */
     bool                  last_complete;    /* the last entry is complete (ARC-NVM-034), or there is none */
     bool                  last_unsettled;   /* its DECIDED is not blank, and can't be read or is neither yes nor no (ARC-NVM-071) */
+    bool                  last_open;        /* the last entry walked has no yes and no no in DECIDED (blank, unreadable or other) */
+    bool                  earlier_open;     /* an entry before the last one was open: not settled (ARC-NVM-071) */
     uint32_t              last_slot;        /* bytes from the start of the bank to the last entry */
     uint8_t               dec_step;         /* 0 the last entry, 1 and 2 the DECIDED of the headers, 3 and 4 their SETTLED */
     bool                  dec_pending;      /* a mark was programmed, its read back is next (dec_cur) */
