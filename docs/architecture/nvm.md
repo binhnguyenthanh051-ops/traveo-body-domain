@@ -325,8 +325,9 @@ switch. That is about 95 million saves over 250 000 erases per bank (from the ma
   (REQ-NVM-003)
 - **[ARC-NVM-055]** If a step fails in the target bank, Fee erases it and tries once more. If that fails too, the save ends
   with `FEE_FAILED` and the old bank stays active. (REQ-NVM-011)
-- **[ARC-NVM-056]** After a switch, Fee erases the old bank in advance, as soon as erases are allowed, then programs
-  `READY`. This is not a job: a request is accepted between two sectors and done first. (REQ-NVM-017)
+- **[ARC-NVM-056]** After a switch, and after a start in writing mode that finds the other bank not ready, Fee erases that
+  bank in advance, as soon as erases are allowed, then programs `READY`. This is not a job: a request is accepted between two
+  sectors and done first. (REQ-NVM-017)
 - **[ARC-NVM-057]** If that erase fails, Fee goes on saving in the active bank. It tries the erase again when the next
   switch needs the bank. (REQ-NVM-011)
 
