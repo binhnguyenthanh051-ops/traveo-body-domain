@@ -361,7 +361,7 @@ and everything can be read.
 - **[ARC-NVM-063]** Bank numbers go from 1 to `0xFFFF_FFFE`. A header with another number is not valid. In the last bank a
   save that doesn't fit ends with `FEE_FAILED`. (REQ-NVM-013)
 - **[ARC-NVM-064]** `fee_clear` erases both banks and formats the area like a new chip. It is accepted in writing mode, in
-  the states `IDLE` and `BROKEN`. It is a job: if erases are not allowed, it ends with `FEE_ERASE_NEEDED` and changes
+  the states `IDLE`, `BUSY_INTERNAL` and `BROKEN`. It is a job: if erases are not allowed, it ends with `FEE_ERASE_NEEDED` and changes
   nothing. (REQ-NVM-019)
 - **[ARC-NVM-065]** Fee never clears an area by itself, whatever it finds. (REQ-NVM-019)
 

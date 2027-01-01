@@ -49,6 +49,8 @@ typedef struct {
     size_t   bk_len;
     int      bk_result;
     unsigned fail_erase_at;     /* the nth erase returns -1 and erases nothing; 0 = never */
+    unsigned corrupt_write_at;  /* the nth program call returns 0 but programs the bytes with the first one changed; 0 = never */
+    unsigned lose_write_at;     /* the nth program call returns 0 and programs nothing; 0 = never */
 } spy_t;
 
 static spy_t g_spy;
@@ -85,6 +87,16 @@ static int spy_write(uint32_t addr, const uint8_t *src, size_t len)
 {
     g_spy.write_calls++;
     if (!in_area(addr, len)) { g_spy.outside_calls++; }
+    if ((g_spy.lose_write_at != 0U) && (g_spy.write_calls == g_spy.lose_write_at)) {
+        return 0;
+    }
+    if ((g_spy.corrupt_write_at != 0U) && (g_spy.write_calls == g_spy.corrupt_write_at)) {
+        uint8_t bad[64];
+        TEST_ASSERT_TRUE(len <= sizeof bad);
+        memcpy(bad, src, len);
+        bad[0] = (uint8_t)(bad[0] ^ 0x5AU);
+        return g_wflash_fake.write(addr, bad, len);
+    }
     return g_wflash_fake.write(addr, src, len);
 }
 
@@ -829,6 +841,192 @@ void test_a_power_cut_in_a_clear_of_a_broken_area(void)
     }
 }
 
+/* ======================= what the clear leaves in the RAM of Fee, and in the flash ======================= */
+
+/* A word of the flash, as it is (the fake's own read, not Fee's). */
+static uint32_t flash_word(uint32_t addr)
+{
+    uint8_t b[4];
+    TEST_ASSERT_EQUAL_INT(0, g_wflash_fake.read_checked(addr, b, 4U));
+    return word_of(b);
+}
+
+/* @test ARC-NVM-064 : after a clear the header of bank 0 is the one of a new chip: READY, ACTIVE, DECIDED yes, and SETTLED yes (ARC-NVM-066, 073) */
+void test_clear_programs_settled_like_a_new_chip(void)
+{
+    fee_t f;
+    uint8_t clear_hdr[48];
+    uint8_t new_hdr[48];
+    image_and_start(&f, IMG_OTHER_BOTH);
+    check_and_begin();
+    TEST_ASSERT_EQUAL_INT(FEE_OK, do_clear(&f));
+    TEST_ASSERT_EQUAL_HEX32(FEE_READY, flash_word(BANK0 + 32U));
+    TEST_ASSERT_EQUAL_HEX32(FEE_ACTIVE, flash_word(BANK0 + 36U));
+    TEST_ASSERT_EQUAL_HEX32(FEE_DECIDED_YES, flash_word(BANK0 + 40U));
+    TEST_ASSERT_EQUAL_HEX32(FEE_DECIDED_YES, flash_word(BANK0 + 44U));       /* SETTLED */
+    TEST_ASSERT_EQUAL_INT(0, g_wflash_fake.read_checked(BANK0, clear_hdr, 48U));
+    /* and the same 48 bytes as the first format of a new chip */
+    wflash_fake_reset();
+    begin();
+    start_fee(&f, FEE_READ_WRITE, true);
+    TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
+    TEST_ASSERT_EQUAL_INT(0, g_wflash_fake.read_checked(BANK0, new_hdr, 48U));
+    TEST_ASSERT_EQUAL_MEMORY(new_hdr, clear_hdr, 48U);
+    assert_hygiene();
+}
+
+/* @test ARC-NVM-064 : a program call that reports success but leaves another value, or nothing, in any of the 5 steps of the format,
+ * ends the clear with FEE_FAILED and BROKEN: a wrong read back is never taken as good. A later clear works. */
+void test_a_wrong_read_back_in_the_format_ends_the_clear_with_failed(void)
+{
+    unsigned kind;
+    unsigned n;
+    for (kind = 0U; kind < 2U; kind++) {
+        for (n = 1U; n <= 5U; n++) {
+            fee_t f;
+            char ctx[64];
+            image_and_start(&f, IMG_NORMAL);
+            check_and_begin();
+            if (kind == 0U) { g_spy.corrupt_write_at = n; } else { g_spy.lose_write_at = n; }
+            (void)snprintf(ctx, sizeof ctx, "kind=%u program call n=%u", kind, n);
+            TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_FAILED, do_clear(&f), ctx);
+            TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_BROKEN, fee_state(&f), ctx);
+            TEST_ASSERT_EQUAL_UINT_MESSAGE(n, g_spy.write_calls, ctx);      /* it stopped at the bad read back */
+            check_and_begin();
+            TEST_ASSERT_EQUAL_INT_MESSAGE(FEE_OK, do_clear(&f), ctx);
+            expect_cleared_and_works(&f);
+        }
+    }
+}
+
+/* @test ARC-NVM-064 : a clear forgets the IDs of the index: after it, saves of one new ID until the bank switches; the old IDs still
+ * give FEE_NO_DATA, and the new bank has no entry for them (also after a reset) */
+void test_clear_resets_the_index(void)
+{
+    fee_t f;
+    unsigned i = 0U;
+    image_and_start(&f, IMG_NORMAL);                                  /* ID_A, ID_B, ID_C saved */
+    save_saved(&f, 20U, 1U, 11U);
+    save_saved(&f, 21U, 1U, 12U);
+    check_and_begin();
+    TEST_ASSERT_EQUAL_INT(FEE_OK, do_clear(&f));
+    TEST_ASSERT_EQUAL_INT32(0, f.active_bank);
+    while ((f.active_bank == 0) && (i < 300U)) {
+        save_saved(&f, 100U, (uint8_t)(1U + (i % 200U)), 60U);
+        i++;
+    }
+    TEST_ASSERT_TRUE(i < 300U);
+    TEST_ASSERT_EQUAL_INT32(1, f.active_bank);
+    TEST_ASSERT_EQUAL_UINT32(2U, f.entry_count);                      /* ID 100 copied, and the save that switched */
+    TEST_ASSERT_EQUAL_INT(1, g_wflash_fake.blank_check(BANK1 + 48U + (2U * 24U), 24U));
+    expect_result(&f, ID_A, FEE_NO_DATA);
+    expect_result(&f, ID_B, FEE_NO_DATA);
+    expect_result(&f, ID_C, FEE_NO_DATA);
+    expect_result(&f, 20U, FEE_NO_DATA);
+    expect_result(&f, 21U, FEE_NO_DATA);
+    wflash_fake_power_cycle();
+    check_and_begin();
+    start_fee(&f, FEE_READ_WRITE, true);
+    TEST_ASSERT_EQUAL_INT32(1, f.active_bank);
+    TEST_ASSERT_EQUAL_UINT32(2U, f.entry_count);
+    expect_result(&f, ID_A, FEE_NO_DATA);
+    expect_result(&f, 21U, FEE_NO_DATA);
+    assert_hygiene();
+}
+
+static uint8_t g_big[2048];
+
+/* @test ARC-NVM-064 : a clear of a nearly full bank: a save that fits only in an empty bank makes no switch after it */
+void test_clear_resets_the_lowest_data(void)
+{
+    fee_t f;
+    image_and_start(&f, IMG_NORMAL);
+    memset(g_big, 0xA5, sizeof g_big);
+    /* three saves of 2000 bytes: the data of bank 0 now begins near 2200; another 2048 bytes don't fit there */
+    TEST_ASSERT_TRUE(fee_write(&f, 40U, 1U, g_big, 2000U));
+    run_job(&f);
+    TEST_ASSERT_EQUAL_INT(FEE_OK, fee_result(&f));
+    TEST_ASSERT_TRUE(fee_write(&f, 41U, 1U, g_big, 2000U));
+    run_job(&f);
+    TEST_ASSERT_EQUAL_INT(FEE_OK, fee_result(&f));
+    TEST_ASSERT_TRUE(fee_write(&f, 42U, 1U, g_big, 2000U));
+    run_job(&f);
+    TEST_ASSERT_EQUAL_INT(FEE_OK, fee_result(&f));
+    TEST_ASSERT_EQUAL_INT32(0, f.active_bank);                        /* no switch so far */
+    check_and_begin();
+    TEST_ASSERT_EQUAL_INT(FEE_OK, do_clear(&f));
+    check_and_begin();
+    TEST_ASSERT_TRUE(fee_write(&f, 43U, 1U, g_big, 2048U));
+    run_job(&f);
+    TEST_ASSERT_EQUAL_INT(FEE_OK, fee_result(&f));
+    TEST_ASSERT_EQUAL_INT32(0, f.active_bank);                        /* it fits in the empty bank: no switch */
+    TEST_ASSERT_EQUAL_UINT32(1U, f.active_number);
+    TEST_ASSERT_EQUAL_UINT(0U, g_spy.erase_calls);
+    assert_hygiene();
+}
+
+/* ======================= fee_clear in the erase in advance (ARC-NVM-064) ======================= */
+
+/* A started new chip with one value saved, and the erase in advance of bank 1 stopped between two sectors (BUSY_INTERNAL). */
+static void start_in_the_erase_in_advance(fee_t *f)
+{
+    unsigned n = 0U;
+    wflash_fake_reset();
+    begin();
+    start_fee(f, FEE_READ_WRITE, true);
+    value_of(ID_A, 1U, 20U, g_big);
+    TEST_ASSERT_TRUE(fee_write(f, ID_A, 1U, g_big, 20U));
+    while ((fee_state(f) == FEE_BUSY) && (n < 2000U)) { main_call(f); n++; }
+    TEST_ASSERT_EQUAL_INT(FEE_OK, fee_result(f));
+    TEST_ASSERT_TRUE(fee_erase_due(f));
+    n = 0U;
+    while (((fee_state(f) != FEE_BUSY_INTERNAL) || (g_spy.erase_calls < 3U)) && (n < 2000U)) { main_call(f); n++; }
+    TEST_ASSERT_EQUAL_INT(FEE_BUSY_INTERNAL, fee_state(f));
+    TEST_ASSERT_TRUE(g_spy.erase_calls >= 3U);
+    TEST_ASSERT_TRUE(fee_erase_due(f));
+}
+
+/* @test ARC-NVM-064 : between two sectors of the erase in advance, with the permission, fee_clear is accepted and ends with FEE_OK */
+void test_clear_in_the_erase_in_advance_with_permission(void)
+{
+    fee_t f;
+    start_in_the_erase_in_advance(&f);
+    TEST_ASSERT_EQUAL_INT(FEE_OK, do_clear(&f));
+    expect_cleared_and_works(&f);
+}
+
+/* @test ARC-NVM-064 : between two sectors of the erase in advance, without the permission, fee_clear is accepted and ends with
+ * FEE_ERASE_NEEDED: no erase, no program call, the state is the one from before and the erase in advance is still due; the value is
+ * there, and with the permission the erase in advance goes on */
+void test_clear_in_the_erase_in_advance_without_permission(void)
+{
+    fee_t f;
+    unsigned n = 0U;
+    uint8_t buf[64];
+    start_in_the_erase_in_advance(&f);
+    fee_allow_erase(&f, false);
+    check_and_begin();
+    TEST_ASSERT_TRUE(fee_clear(&f));
+    TEST_ASSERT_EQUAL_INT(FEE_BUSY, fee_state(&f));
+    while ((fee_state(&f) == FEE_BUSY) && (n < 100U)) { main_call(&f); n++; }
+    TEST_ASSERT_EQUAL_INT(FEE_ERASE_NEEDED, fee_result(&f));
+    TEST_ASSERT_EQUAL_INT(FEE_BUSY_INTERNAL, fee_state(&f));
+    TEST_ASSERT_EQUAL_UINT(0U, g_spy.erase_calls);
+    TEST_ASSERT_EQUAL_UINT(0U, g_spy.write_calls);
+    TEST_ASSERT_TRUE(fee_erase_due(&f));
+    fee_main(&f);                                                     /* no permission: the erase waits */
+    TEST_ASSERT_EQUAL_INT(FEE_IDLE, fee_state(&f));
+    TEST_ASSERT_EQUAL_UINT(0U, g_spy.erase_calls);
+    TEST_ASSERT_TRUE(fee_erase_due(&f));
+    TEST_ASSERT_EQUAL_INT(FEE_OK, do_read(&f, ID_A, buf, (uint16_t)sizeof buf));   /* nothing was cleared */
+    fee_allow_erase(&f, true);
+    n = 0U;
+    while (fee_erase_due(&f) && (n < 1000U)) { main_call(&f); n++; }
+    TEST_ASSERT_FALSE(fee_erase_due(&f));
+    TEST_ASSERT_EQUAL_INT(FEE_OK, do_read(&f, ID_A, buf, (uint16_t)sizeof buf));
+    assert_hygiene();
+}
+
 /* ======================= Fee never clears by itself (ARC-NVM-065) ======================= */
 
 /* @test ARC-NVM-065 : no start erases or formats a BROKEN area, with erases allowed, and the fake counts no call outside the area */
@@ -907,6 +1105,12 @@ int main(void)
     RUN_TEST(test_a_broken_sector_ends_the_clear_with_failed);
     RUN_TEST(test_a_power_cut_at_every_step_of_a_clear_in_every_mode);
     RUN_TEST(test_a_power_cut_in_a_clear_of_a_broken_area);
+    RUN_TEST(test_clear_programs_settled_like_a_new_chip);
+    RUN_TEST(test_a_wrong_read_back_in_the_format_ends_the_clear_with_failed);
+    RUN_TEST(test_clear_resets_the_index);
+    RUN_TEST(test_clear_resets_the_lowest_data);
+    RUN_TEST(test_clear_in_the_erase_in_advance_with_permission);
+    RUN_TEST(test_clear_in_the_erase_in_advance_without_permission);
     RUN_TEST(test_no_start_clears_a_broken_area);
     RUN_TEST(test_no_start_clears_a_normal_area);
     return UNITY_END();
