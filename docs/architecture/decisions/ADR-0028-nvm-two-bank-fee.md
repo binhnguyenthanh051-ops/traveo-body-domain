@@ -61,11 +61,6 @@ about, but loses a value that is still there.
 switch takes longer and needs more RAM. We accept both, and limit the RAM with an index of 64 IDs. *Copying
 without an index, by searching the old bank for each ID:* no limit, but every read would have to search too.
 
-**Added 2027-01-01, a start also erases in advance (F-041, ARC-NVM-056):** before, only a switch in the same power cycle did.
-**Why:** if erases are allowed only at start-up, the other bank was never prepared, and every save ended with `FEE_ERASE_NEEDED` once the
-first bank was full.
-**Rejected:** *leave it to the application to allow erases after each switch:* it may not have a harmless moment before the power goes off.
-
 ### D6. Jobs in small steps, a read-only mode, and erases on permission
 *ARC-NVM-010 to 016, 020, 022, 109.*
 
@@ -78,6 +73,14 @@ stays pending until erases are allowed:* it would block every read meanwhile. Nv
 **Added 2026-12-29 (F-033):** a failed blank check ends a read with `FEE_FAILED`.
 **Rejected:** *skipping the place:* the read could return an older value as good, against D3. *`FEE_LOST`:* NvM could then replace good data by
 the default.
+
+**Added 2027-01-01, a start also erases in advance (F-041, ARC-NVM-056):** before, only a switch in the same power cycle did.
+**Why:** if erases are allowed only at start-up, the other bank was never prepared, and every save ended with `FEE_ERASE_NEEDED` once the
+first bank was full. On a new chip this erases bank 1 long before it is needed, but at a moment when an erase is allowed.
+**Cost:** a bank that stays not ready (a worn sector, or the power goes off before `READY`) is erased once more at each start. Even 20 such
+starts a day for 15 years are 110 000 erases, of 250 000.
+**Rejected:** *leave it to the application to allow erases after each switch:* it may not have a harmless moment before the power goes off.
+*Erase the other bank only when a save needs it:* fewer erases, but that save is refused if none is allowed at that moment.
 
 ### D7. One contract event shows each finished job
 *ARC-NVM-080.*
