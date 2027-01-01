@@ -1,6 +1,6 @@
 # NVM software architecture
 
-**Status:** accepted by the owner with ADR-0028 (2026-12-28) · the Fee is being built (slice 1, `docs/crs/ADR-0028.toml`), not yet in any image
+**Status:** accepted by the owner with ADR-0028 (2026-12-28) · the Fee is built and tested on the host (slice 1, `docs/crs/ADR-0028.toml`), not yet in any image
 
 **Summary.** The NVM saves many small values in work flash. It has two layers, as in AUTOSAR: **NvM** knows what
 the data means, **Fee** knows how to store it. Fee appends each save to a **bank**. When the bank is full, it
