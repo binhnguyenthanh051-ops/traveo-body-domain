@@ -18,7 +18,7 @@
  * bank in advance, one sector a call, while erases are allowed and no
  * job runs, then programs READY and reads it back (ARC-NVM-056); fee_erase_due is true until the read back; the state is FEE_BUSY_INTERNAL meanwhile, and a request in that
  * state is accepted and done before the next step. If a step fails, the next switch erases the bank (ARC-NVM-057).
- * Not yet built: fee_clear is refused. Fee reaches the flash only
+ * fee_clear (ARC-NVM-064) is the only way out of FEE_BROKEN. Fee reaches the flash only
  * through hal_flash_if_t (ARC-NVM-002) and includes no vendor header.
  *
  * Calling: one task calls fee_main(); the other functions are called from that task too, there is
@@ -149,8 +149,18 @@ typedef enum
 {
     FEE_JOB_NONE = 0,
     FEE_JOB_READ,
-    FEE_JOB_SAVE                /* a save, or an invalidation: an entry of another kind */
+    FEE_JOB_SAVE,               /* a save, or an invalidation: an entry of another kind */
+    FEE_JOB_CLEAR               /* fee_clear: both banks erased, bank 0 formatted (ARC-NVM-064) */
 } fee_job_t;
+
+/* The steps of fee_clear (nvm.md 5.3). One flash call each. */
+typedef enum
+{
+    FEE_CLR_BEGIN = 0,          /* is the erase allowed? No flash call */
+    FEE_CLR_ERASE,              /* one sector a call: bank 1 first, then bank 0, the sector with the header last */
+    FEE_CLR_FORMAT_WRITE,       /* bank 0 gets number 1: one program call a step ... */
+    FEE_CLR_FORMAT_VERIFY       /* ... and its read back */
+} fee_clr_phase_t;
 
 /* The steps of a save (nvm.md 5.1). */
 typedef enum
@@ -340,6 +350,13 @@ typedef struct
     fee_result_t          wr_result;        /* what the save ends with, while the place of its entry is checked (FEE_WR_ENTRY_BLANK) */
     bool                  wr_must_switch;   /* the place after the last entry is not known to be blank: the next save switches first (ARC-NVM-022) */
 
+    /* fee_clear (ARC-NVM-064) */
+    fee_clr_phase_t       clr_phase;
+    fee_state_t           clr_prev;         /* the state before the request: IDLE, BUSY_INTERNAL or BROKEN */
+    uint8_t               clr_bank;         /* the bank being erased, 1 then 0 */
+    uint32_t              clr_index;        /* sectors of it erased so far */
+    uint8_t               clr_step;         /* 0 header, 1 READY, 2 ACTIVE, 3 DECIDED yes, 4 SETTLED yes */
+
     /* the index of IDs of the active bank (ARC-NVM-053): the newest complete entry of each ID, in the order
      * the IDs were first seen. About 0.5 KB. Without room for one more ID, ix_over stops every switch. */
     uint16_t              ix_id[FEE_INDEX_MAX];
@@ -390,7 +407,14 @@ fee_init_t   fee_init(fee_t *f, const fee_area_t *area, const hal_flash_if_t *fl
  *
  * fee_write and fee_invalidate are accepted in FEE_READ_WRITE mode in FEE_IDLE, with 1 to 2048 bytes
  * and a `src` (fee_write). The result is FEE_OK only after the value is durable, or FEE_FAILED: the old
- * value is still the answer. fee_clear is refused until a later step. */
+ * value is still the answer.
+ *
+ * fee_clear is accepted in FEE_READ_WRITE mode in FEE_IDLE and FEE_BROKEN (and FEE_BUSY_INTERNAL, the erase
+ * in advance, which it cancels). It is a job: it erases both banks, formats bank 0 with number 1, and ends with
+ * FEE_OK (state FEE_IDLE, every ID gives FEE_NO_DATA). Without the permission to erase it ends with
+ * FEE_ERASE_NEEDED at once, changes nothing and leaves the state as it was. If the permission is taken away
+ * between two sectors, or a flash call fails (FEE_FAILED), the area is half erased: the state is FEE_BROKEN,
+ * and fee_clear may be called again. Fee never calls it by itself (ARC-NVM-065). */
 bool         fee_read(fee_t *f, uint16_t id, uint8_t *dst, uint16_t size);
 bool         fee_write(fee_t *f, uint16_t id, uint8_t version, const uint8_t *src, uint16_t length);
 bool         fee_invalidate(fee_t *f, uint16_t id);
