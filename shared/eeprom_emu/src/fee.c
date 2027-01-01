@@ -304,6 +304,8 @@ fee_init_t fee_init(fee_t *f, const fee_area_t *area, const hal_flash_if_t *flas
         f->last_limits   = false;
         f->last_complete = true;
         f->last_unsettled = false;
+        f->last_open     = false;
+        f->earlier_open  = false;
         f->last_slot     = 0U;
         f->dec_step      = 0U;
         f->dec_pending   = false;
@@ -574,7 +576,7 @@ static bool decide_next(fee_t *f, uint32_t step, uint32_t *addr, uint32_t *word)
  * (more than 64 IDs, the last bank number, no room), Fee goes on in the active bank with the marks as they read. */
 static void decide_finish(fee_t *f)
 {
-    bool need = (!f->last_complete) || f->last_unsettled || f->start_unsettled;
+    bool need = (!f->last_complete) || f->last_unsettled || f->start_unsettled || f->earlier_open;
 
     if (need && start_switch_possible(f)) {
         f->sw_pending = true;
@@ -671,6 +673,8 @@ static void activate_bank(fee_t *f, int32_t bank, bool headers)
     f->last_limits   = false;
     f->last_complete = true;
     f->last_unsettled = false;
+    f->last_open     = false;
+    f->earlier_open  = false;
     f->last_slot     = 0U;
     index_reset(f);
     entry_next(f);
@@ -793,6 +797,10 @@ static void judge_entry(fee_t *f)
     /* @impl ARC-NVM-071 : of the last entry: is it complete (ARC-NVM-034), and is its DECIDED, if not blank, a decision? */
     f->last_complete  = (valid_good || (f->cur_decided == FEE_DECIDED_YES)) && (!no);
     f->last_unsettled = (!f->cur_dec_blank) && (f->cur_decided != FEE_DECIDED_YES) && (!no);
+    /* @impl ARC-NVM-071 : an entry that is not the last one is settled only by yes or no; blank, unreadable or anything else is
+     * open. The entry walked before this one is not the last any more, so its state is kept in earlier_open. */
+    f->earlier_open = f->earlier_open || f->last_open;
+    f->last_open    = (f->cur_decided != FEE_DECIDED_YES) && (!no);
     /* a damaged entry is skipped: all entries have the same size, so it hides none after it */
     f->entry_count++;
     entry_next(f);
