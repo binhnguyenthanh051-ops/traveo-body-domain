@@ -416,8 +416,9 @@ appear, vanish and appear again. So the first start after a cut decides once and
 - **[ARC-NVM-070]** In writing mode, the start programs *yes* or *no* into a blank `DECIDED` of the last entry and of both
   bank headers, before the first answer. (REQ-NVM-013)
 - **[ARC-NVM-071]** In writing mode, Fee copies everything into a clean bank before the first answer in two cases: the last entry is
-  not complete (ARC-NVM-034), or a decision is not settled: the `DECIDED` of the last entry, or a `SETTLED` that ARC-NVM-073 asks
-  for, can't be read, reads as neither *yes* nor *no*, or does not read back as the decision just programmed. If that needs an erase,
+  not complete (ARC-NVM-034), or a decision is not settled: the `DECIDED` of any entry, or a `SETTLED` that ARC-NVM-073 asks
+  for, can't be read, reads as neither *yes* nor *no*, or does not read back as the decision just programmed. A blank `DECIDED` of an
+  entry that is not the last one counts as not settled too. If that needs an erase,
   the start waits until erases are allowed. If the copy can't be made (ARC-NVM-053, 055), Fee goes on in the active bank with the
   marks as they read. (REQ-NVM-002, REQ-NVM-013)
 - **[ARC-NVM-072]** In read-only mode nothing is decided or programmed. ARC-NVM-034 applies to the marks as they read at
@@ -463,7 +464,8 @@ from it, and step 1a is scored. It is added when the score is in.
 | One decayed word, each word in turn | 134 | never a wrong value; at most one block lost, and reported |
 
 **The limit that stays:** two cuts in a row that hit the last two words of the same record, with both words unstable. The
-value is still the old or the new one, never a mix, and *saved* was never reported for the new one.
+value is still the old or the new one, never a mix, and *saved* was never reported for the new one. It can change once: the first start
+that finds the half-written words copies everything into a clean bank (ARC-NVM-071).
 
 The model also found two mistakes in the first draft: the scan ran into the data of a full bank (hence the empty entry), and a failed
 step was not repeated on a freshly erased bank.

@@ -156,10 +156,20 @@ now, and not after the first release.
 **Cost:** one more word to program in each format and switch. No more space: the word was there. No Fee has run on hardware yet, so no
 bank without the word has to be supported.
 **Accepted limit:** three cuts in a row, in exactly these three words, could still do the same, if all three look good at one start and blank
-at a later one. Another mark would only move the limit one cut further. The model did not hit it in 852 823 random saves.
+at a later one. Another mark would only move the limit one cut further. The model did not hit it in 852 823 random saves. In the worst
+case, a fourth cut during the next copy then leaves no active bank: `BROKEN`. A test that aims its cuts at these words hit that once in
+about 250 000 requests.
 **Rejected:** *erase the old bank at every start that finds it not erased:* no new mark, but it doesn't help: in the model 31 of 34 272
 runs with two aimed cuts still lost a saved value. *The same second mark for an entry:* the limit there is the one accepted above, and never a value
 that was reported as saved.
+
+**Added 2027-01-01, every entry must be settled, not only the last one (F-043, ARC-NVM-071):**
+**Why:** if `VALID` and `DECIDED` of a cut save are both half-written and look good at one start, later saves go behind that entry. Nothing
+looked at it again, so the interrupted value came and went at each start, until the next bank switch: 7 to 23 changes in 30 starts. The
+limit above accepts one. With the rule, a start that sees the half-written words makes a clean bank, and the value stays: at most one change.
+**Cost:** one more bank switch in this rare case. Without a cut nothing changes.
+**Rejected:** *accept it:* no saved value is lost, but a value that changes at each start is what `DECIDED` was made to prevent.
+*Program `DECIDED` of earlier entries too:* a half-written word can't be programmed again without an erase.
 
 ### D11. The bootloader only reads, and what it reads is frozen
 *ARC-NVM-021, 110 to 113.*
