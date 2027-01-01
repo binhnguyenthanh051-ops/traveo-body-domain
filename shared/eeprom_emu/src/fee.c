@@ -350,6 +350,11 @@ fee_init_t fee_init(fee_t *f, const fee_area_t *area, const hal_flash_if_t *flas
         f->adv_pending  = false;
         f->adv_step     = FEE_ADV_SECTOR;
         f->adv_index    = 0U;
+        f->clr_phase    = FEE_CLR_BEGIN;
+        f->clr_prev     = FEE_IDLE;
+        f->clr_bank     = 1U;
+        f->clr_index    = 0U;
+        f->clr_step     = 0U;
         f->sw_phase     = FEE_SW_ERASE_DECIDED_BLANK;
         f->sw_step      = FEE_SWS_READY;
         f->sw_target    = 1U;
@@ -2470,6 +2475,158 @@ static void advance_step(fee_t *f)
     }
 }
 
+/* ---- fee_clear (nvm.md 5.3, ARC-NVM-064) ---- */
+
+/* The job ends. */
+static void clear_end(fee_t *f, fee_result_t result, fee_state_t state)
+{
+    f->job    = FEE_JOB_NONE;
+    f->result = result;
+    f->state  = state;
+}
+
+/* The job ends with the area half erased, or half formatted: nothing is known of it until fee_clear ends with FEE_OK. */
+static void clear_broken(fee_t *f, fee_result_t result)
+{
+    f->active_bank   = -1;
+    f->active_number = 0U;
+    f->other_ready   = false;
+    clear_end(f, result, FEE_BROKEN);
+}
+
+/* The last step is read back: the area is a new chip, and the bank that is not active is erased already, so only its READY is left
+ * (the erase in advance, ARC-NVM-056, from its last two steps). */
+static void clear_done(fee_t *f)
+{
+    f->active_bank   = 0;
+    f->active_number = 1U;
+    f->entry_count   = 0U;
+    f->low_data      = f->area.bank_size;
+    f->walk_low      = f->area.bank_size;
+    f->wr_must_switch = false;
+    index_reset(f);
+    f->other_ready   = false;
+    f->adv_pending   = true;
+    f->adv_step      = FEE_ADV_READY;
+    f->adv_index     = f->area.bank_size / f->flash->sector_size;
+    clear_end(f, FEE_OK, FEE_IDLE);
+}
+
+/* One sector a call, bank 1 first, then bank 0, the sector with the header last (as ARC-NVM-067). Every sector is erased, whatever it reads:
+ * a sector that a cut erase left blank but not programmable is erased again. */
+static void clear_erase(fee_t *f)
+{
+    if (!f->erase_allowed) {
+        clear_broken(f, FEE_ERASE_NEEDED);      /* taken away between two sectors: what is erased stays erased */
+    } else {
+        uint32_t sectors = f->area.bank_size / f->flash->sector_size;
+        uint32_t sector  = (f->clr_index + 1U) % sectors;               /* 1, 2, ... and sector 0 last */
+        if (f->flash->erase_sector(f->area.bank_addr[f->clr_bank] + (sector * f->flash->sector_size)) != 0) {
+            clear_broken(f, FEE_FAILED);
+        } else {
+            f->clr_index++;
+            if (f->clr_index >= sectors) {
+                f->clr_index = 0U;
+                if (f->clr_bank == 1U) {
+                    f->clr_bank = 0U;
+                } else {
+                    f->clr_step  = 0U;
+                    f->clr_phase = FEE_CLR_FORMAT_WRITE;
+                }
+            }
+        }
+    }
+}
+
+/* Bank 0 gets number 1, as the first format of a new chip does (ARC-NVM-066): the header twice, then READY, ACTIVE, DECIDED yes and
+ * SETTLED yes, each read back. A step that fails ends the job with FEE_FAILED: the caller calls fee_clear again. */
+static void clear_format_write(fee_t *f)
+{
+    uint32_t addr = f->area.bank_addr[0];
+    uint32_t len  = MARK_BYTES;
+    uint32_t w[FEE_HEADER_CRC_WORDS];
+    uint32_t i;
+    bool     ok = true;
+
+    switch (f->clr_step) {
+    case 0U:
+        ok = fee_header_build(1U, f->area.bank_size, w);
+        for (i = 0U; ok && (i < FEE_HEADER_CRC_WORDS); i++) {
+            put_le32(&f->wbuf[4U * i], w[i]);
+        }
+        len = HDR_COPY_BYTES + HDR_COPY_BYTES;
+        break;
+    case 1U:
+        put_le32(f->wbuf, FEE_READY);
+        addr += HDR_READY_OFFSET;
+        break;
+    case 2U:
+        put_le32(f->wbuf, FEE_ACTIVE);
+        addr += HDR_ACTIVE_OFFSET;
+        break;
+    case 3U:
+        put_le32(f->wbuf, FEE_DECIDED_YES);
+        addr += HDR_DECIDED_OFFSET;
+        break;
+    default:
+        put_le32(f->wbuf, FEE_DECIDED_YES);
+        addr += HDR_SETTLED_OFFSET;
+        break;
+    }
+    if (ok && flash_program(f, addr, len)) {
+        f->clr_phase = FEE_CLR_FORMAT_VERIFY;
+    } else {
+        clear_broken(f, FEE_FAILED);
+    }
+}
+
+static void clear_format_verify(fee_t *f)
+{
+    fee_vf_t v = verify_step(f);
+
+    if ((v == FEE_VF_ERROR) || (v == FEE_VF_BAD)) {
+        clear_broken(f, FEE_FAILED);
+    } else if (v == FEE_VF_GOOD) {
+        f->clr_step++;
+        if (f->clr_step > 4U) {
+            clear_done(f);
+        } else {
+            f->clr_phase = FEE_CLR_FORMAT_WRITE;
+        }
+    } else {
+        /* the read follows in the next call */
+    }
+}
+
+/* @impl ARC-NVM-064 : both banks are erased, every sector, the one with the header last, then bank 0 is formatted with number 1 like a new chip.
+ * The job is one flash call per fee_main. Without the permission to erase it ends with FEE_ERASE_NEEDED before any call, and the state is
+ * as it was; a permission taken away later, or an error, ends it in BROKEN: the area is half erased, fee_clear is called again.
+ * @impl ARC-NVM-014 : an erase starts only while fee_allow_erase is on
+ * @impl ARC-NVM-065 : this is the only code that erases the bank that holds data, or formats over it, and only a request starts it */
+static void clear_step(fee_t *f)
+{
+    if (f->clr_phase == FEE_CLR_BEGIN) {
+        if (!f->erase_allowed) {
+            clear_end(f, FEE_ERASE_NEEDED, f->clr_prev);
+        } else {
+            f->adv_pending   = false;           /* the erase in advance is part of the job now */
+            f->active_bank   = -1;
+            f->active_number = 0U;
+            f->other_ready   = false;
+            f->clr_bank      = 1U;
+            f->clr_index     = 0U;
+            f->clr_phase     = FEE_CLR_ERASE;
+            clear_erase(f);
+        }
+    } else if (f->clr_phase == FEE_CLR_ERASE) {
+        clear_erase(f);
+    } else if (f->clr_phase == FEE_CLR_FORMAT_WRITE) {
+        clear_format_write(f);
+    } else {
+        clear_format_verify(f);
+    }
+}
+
 /* @impl ARC-NVM-011 : at most one flash call per call: a blank check or a read of 32 bytes at most, or one program or erase call */
 /* @impl ARC-NVM-013 : FEE_READ_ONLY never erases or programs: no request can start a job that does, and the start does not in this mode */
 void fee_main(fee_t *f)
@@ -2480,6 +2637,8 @@ void fee_main(fee_t *f)
         } else if (f->state == FEE_BUSY) {
             if (f->job == FEE_JOB_SAVE) {
                 save_step(f);
+            } else if (f->job == FEE_JOB_CLEAR) {
+                clear_step(f);
             } else {
                 read_step(f);
             }
@@ -2566,11 +2725,23 @@ bool fee_invalidate(fee_t *f, uint16_t id)
     return accepted;
 }
 
-/* @impl ARC-NVM-013 : a request is refused and changes nothing */
+/* @impl ARC-NVM-064 : accepted in writing mode, in IDLE and BROKEN (and in the erase in advance, which is no job); the job runs in fee_main
+ * @impl ARC-NVM-010 : refused, and nothing changes, in read-only mode, while the start runs and during a job
+ * @impl ARC-NVM-013 : read-only never erases or programs: the request is refused there */
 bool fee_clear(fee_t *f)
 {
-    (void)f;
-    return false;
+    bool accepted = (f != NULL) && (f->mode == FEE_READ_WRITE) &&
+                    ((f->state == FEE_IDLE) || (f->state == FEE_BUSY_INTERNAL) || (f->state == FEE_BROKEN));
+    if (accepted) {
+        f->clr_prev     = f->state;
+        f->clr_phase    = FEE_CLR_BEGIN;
+        f->job          = FEE_JOB_CLEAR;
+        f->info.version = 0U;
+        f->info.length  = 0U;
+        f->result       = FEE_PENDING;
+        f->state        = FEE_BUSY;
+    }
+    return accepted;
 }
 
 /* ---- the small accessors ---- */
