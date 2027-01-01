@@ -170,6 +170,7 @@ limit above accepts one. With the rule, a start that sees the half-written words
 **Cost:** one more bank switch in this rare case. Without a cut nothing changes.
 **Rejected:** *accept it:* no saved value is lost, but a value that changes at each start is what `DECIDED` was made to prevent.
 *Program `DECIDED` of earlier entries too:* a half-written word can't be programmed again without an erase.
+*Skip such an entry when reading:* it may be a value that was saved with `FEE_OK`, whose `DECIDED` alone failed.
 
 ### D11. The bootloader only reads, and what it reads is frozen
 *ARC-NVM-021, 110 to 113.*

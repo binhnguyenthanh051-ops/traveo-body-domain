@@ -418,7 +418,8 @@ appear, vanish and appear again. So the first start after a cut decides once and
 - **[ARC-NVM-071]** In writing mode, Fee copies everything into a clean bank before the first answer in two cases: the last entry is
   not complete (ARC-NVM-034), or a decision is not settled: the `DECIDED` of any entry, or a `SETTLED` that ARC-NVM-073 asks
   for, can't be read, reads as neither *yes* nor *no*, or does not read back as the decision just programmed. A blank `DECIDED` of an
-  entry that is not the last one counts as not settled too. If that needs an erase,
+  entry that is not the last one counts as not settled too: every save programs it (ARC-NVM-040), so only a cut or a failed step leaves
+  it blank. What counts is how the words read at this start. If that needs an erase,
   the start waits until erases are allowed. If the copy can't be made (ARC-NVM-053, 055), Fee goes on in the active bank with the
   marks as they read. (REQ-NVM-002, REQ-NVM-013)
 - **[ARC-NVM-072]** In read-only mode nothing is decided or programmed. ARC-NVM-034 applies to the marks as they read at
