@@ -183,6 +183,9 @@ FEE_SWITCH_TEST  := shared/eeprom_emu/tests/test_fee_switch.c
 # Fee: fee_clear, the way out of BROKEN (ADR-0028 D15): the same sources, its own tests.
 FEE_CLEAR_TEST   := shared/eeprom_emu/tests/test_fee_clear.c
 
+# Fee: one long random run over everything (ADR-0028 D8, D10): the same sources, its own test. It runs last.
+FEE_LONG_TEST    := shared/eeprom_emu/tests/test_fee_long.c
+
 BODYCTL_SRC  := node_a_gateway/app/logic/src/bodyctl.c
 BODYCTL_TEST := node_a_gateway/app/logic/tests/test_bodyctl.c
 
@@ -199,7 +202,7 @@ REPROG_TEST  := node_a_gateway/app/logic/tests/test_reprogram.c
         test_crypto_msg test_ipc_mailbox test_crypto_dispatch test_crypto_keystore \
         test_crypto_verify test_crypto_error test_crypto_mac test_prot_region \
         test_secoc test_secoc_freshness test_secoc_resync test_freshness_store \
-        test_secoc_store test_wflash_fake test_secoc_rx test_log test_fee_format test_fee_start test_fee_read test_fee_write test_fee_decide test_fee_switch test_fee_clear clean lint
+        test_secoc_store test_wflash_fake test_secoc_rx test_log test_fee_format test_fee_start test_fee_read test_fee_write test_fee_decide test_fee_switch test_fee_clear test_fee_long clean lint
 
 test: test_messages test_scheduler test_boot test_boot_secure test_bodyctl test_reprogram \
       test_isotp test_uds_session test_uds_security_access test_uds_download \
@@ -208,7 +211,7 @@ test: test_messages test_scheduler test_boot test_boot_secure test_bodyctl test_
       test_crypto_verify test_crypto_error test_crypto_mac test_prot_region \
       test_secoc test_secoc_freshness test_secoc_resync test_freshness_store \
       test_secoc_store test_wflash_fake test_secoc_rx test_log test_fee_format test_fee_start \
-      test_fee_read test_fee_write test_fee_decide test_fee_switch test_fee_clear
+      test_fee_read test_fee_write test_fee_decide test_fee_switch test_fee_clear test_fee_long
 
 test_messages: $(BUILD)/test_messages
 	@echo "== messages =="
@@ -346,6 +349,10 @@ test_fee_clear: $(BUILD)/test_fee_clear
 	@echo "== fee clear (fee_clear, the way out of BROKEN / ADR-0028) =="
 	@$(BUILD)/test_fee_clear
 
+test_fee_long: $(BUILD)/test_fee_long
+	@echo "== fee long run (random saves and power cuts against a model / ADR-0028) =="
+	@$(BUILD)/test_fee_long
+
 test_prot_region: $(BUILD)/test_prot_region
 	@echo "== prot_region (SMPU/PPU geometry / M4 Seam 5) =="
 	@$(BUILD)/test_prot_region
@@ -423,6 +430,9 @@ $(BUILD)/test_fee_switch: $(FEE_START_SRC) $(FEE_SWITCH_TEST) $(UNITY_SRC) | $(B
 
 $(BUILD)/test_fee_clear: $(FEE_START_SRC) $(FEE_CLEAR_TEST) $(UNITY_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) $(UNITY_INC) $(FEE_START_INC) $(UNITY_SRC) $(FEE_START_SRC) $(FEE_CLEAR_TEST) -o $@
+
+$(BUILD)/test_fee_long: $(FEE_START_SRC) $(FEE_LONG_TEST) $(UNITY_SRC) | $(BUILD)
+	$(CC) $(CFLAGS) $(UNITY_INC) $(FEE_START_INC) $(UNITY_SRC) $(FEE_START_SRC) $(FEE_LONG_TEST) -o $@
 
 $(BUILD)/test_prot_region: $(PROT_SRC) $(PROT_TEST) $(UNITY_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) $(UNITY_INC) $(PROT_INC) $(UNITY_SRC) $(PROT_SRC) $(PROT_TEST) -o $@
